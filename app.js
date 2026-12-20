@@ -47,7 +47,7 @@ for(let n=1;n<=10;n++){
 }
 const compound=p=>p.version>=9&&p.style==='Romantic'
 let userTempo=false
-const describe=p=>[p.texture||p.style,keys[p.key].label,'Level '+p.level,p.bars+' bars',compound(p)?'12/8 · dotted-quarter beat':''].filter(Boolean).join('  ·  ')
+const describe=p=>[p.texture||p.style,p.form,keys[p.key].label,'Level '+p.level,p.bars+' bars',compound(p)?'12/8 · dotted-quarter beat':''].filter(Boolean).join('  ·  ')
 function loadPiece(p,prepared){
  stop();piece=p;score=prepared||(p.version?compose(p):originalPiece(p));pos=0
  if(!userTempo){bpm=compound(p)?48:80;$('bpm').value=bpm}
@@ -70,13 +70,14 @@ function scoreNotation(count){
 }
 function render(printing=false){
  width=$('score').clientWidth
- const dense=piece.level>=8||compound(piece)
+ const dense=!!score.voices[2]||piece.level>=8||compound(piece)
  const count=printing?(dense?2:4):width<500?(dense?1:2):width<800||dense?2:4
  const abc=scoreNotation(count).replace(/^[TQ]:.*\n/gm,'')
- ABCJS.renderAbc('score',abc,{responsive:'resize',staffwidth:Math.max(count*180,printing?950:width-60),add_classes:true,oneSvgPerLine:true,stretchlast:true,paddingtop:12,paddingbottom:12,format:{staffsep:56}})
- for(let h=0;h<2;h++){
+ ABCJS.renderAbc('score',abc,{responsive:'resize',staffwidth:Math.max(count*180,printing?950:width-60),add_classes:true,oneSvgPerLine:true,stretchlast:true,paddingtop:12,paddingbottom:12})
+ const order=score.voices[2]?[0,2,1]:[0,1]
+ for(let h=0;h<order.length;h++){
    const nodes=$('score').querySelectorAll('.abcjs-note.abcjs-v'+h)
-   score.events.filter(e=>e.hand===h).forEach((e,i)=>e.node=nodes[i])
+   score.events.filter(e=>(e.inner?2:e.hand)===order[h]).forEach((e,i)=>e.node=nodes[i])
  }
  highlight()
 }
@@ -111,11 +112,12 @@ document.querySelector('form').onsubmit=e=>{
 }
 function generatePractice(){
  const options=names.filter(n=>n!==piece?.name)
- const settings={version:11,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
+ const settings={version:15,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
  const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0]
  let next
  do{next=freshExercise(settings,score||{events:[]},recent,randomSeed)}while(!next||saved.some(p=>p.seed===next.piece.seed))
  if(next.score.texture)next.piece.texture=next.score.texture
+ next.piece.form=next.score.design.form
  remember(next.identity)
  loadPiece(next.piece,next.score)
 }
@@ -141,7 +143,7 @@ window.addEventListener('scroll',()=>{
 function highlight(){
  for(const e of score.events){
   const on=playing&&e.beat<=pos&&pos<e.beat+e.len
-  if(following&&on&&e.node&&!e.node.classList.contains('lit')&&!e.hand){
+  if(following&&on&&e.node&&!e.node.classList.contains('lit')&&!e.hand&&!e.inner){
     const box=e.node.getBoundingClientRect()
     if(box.bottom>innerHeight-100||box.top<70)e.node.scrollIntoView({block:'center',behavior:'smooth'})
   }
@@ -167,28 +169,31 @@ async function start(){
  playing=true;$('play').innerHTML=icon('pause');$('play').title='Pause'
  ctx??=new AudioContext()
  await ctx.resume()
- const performance=performedNotes(score.events,bpm)
+ const performance=score.events
  const needed=new Set(performance.flatMap(e=>e.pitches.map(sample)))
  await Promise.all([...needed].map(n=>buffers[n]??=ctx.decodeAudioData(Uint8Array.from(atob(samples[n]),c=>c.charCodeAt(0)).buffer).then(b=>buffers[n]=b)))
  if(token!==run)return
  bus=ctx.createGain();bus.connect(ctx.destination)
- origin=ctx.currentTime+.04-pos*60/bpm;index=0
+ const rubato=score.design&&piece.level>=4?piece.style:null
+ const seconds=beat=>performanceBeat(beat,rubato)*60/bpm
+ origin=ctx.currentTime+.04-seconds(pos);index=0
  while(index<performance.length&&performance[index].beat+performance[index].len<=pos)index++
  function tick(){
-   pos=Math.max(0,(ctx.currentTime-origin)*bpm/60)
+   pos=Math.max(0,performanceBeat((ctx.currentTime-origin)*bpm/60,rubato,true))
    if(pos>=piece.bars*4){
      pos=piece.bars*4;stop();display();if(loop)start();return
    }
    while(index<performance.length&&performance[index].beat<=pos+.18*bpm/60){
-     const e=performance[index++],end=origin+(e.beat+e.len*(e.gate??1))*60/bpm
+     const e=performance[index++],end=origin+seconds(e.pedalUntil??(e.beat+e.len*(e.gate??1)))
      if(end<=ctx.currentTime)continue
      for(const n of e.pitches){
        const src=ctx.createBufferSource(),gain=ctx.createGain(),s=sample(n)
        src.buffer=buffers[s];src.playbackRate.value=2**((n-s)/12)
-       const balance=e.expression&&!e.hand&&n!==e.pitches.at(-1) ? .65 : 1
-       gain.gain.value=(e.hand ? .42 : .68)*(e.expression??1)*balance/Math.sqrt(e.pitches.length)
+       const melody=!e.hand&&!e.inner&&score.design?.voiceLeading
+       const balance=melody?(n===e.pitches.at(-1)?1:.38):1/Math.sqrt(e.pitches.length)
+       gain.gain.value=(e.hand ? .42 : .68)*(e.expression??1)*balance
        gain.gain.setTargetAtTime(0,end,e.gate<.6 ? .018 : .06)
-       src.connect(gain).connect(bus);src.start(Math.max(ctx.currentTime,origin+e.beat*60/bpm));src.stop(end+.35)
+       src.connect(gain).connect(bus);src.start(Math.max(ctx.currentTime,origin+seconds(e.beat)));src.stop(end+.35)
      }
    }
    display()
@@ -238,7 +243,7 @@ $('library').onclick=()=>{
  dialog.showModal()
 }
 $('help').onclick=()=>{
- $('content').innerHTML='<h2>Practicing with Prima</h2><p>Choose a key, style, level and length. Generate creates a two-hand piece. Romantic uses 12/8 and the other styles use 4/4.</p><p><b>Romantic</b> Chopin-inspired nocturnes with a dotted-quarter pulse. Grace notes enter at level 4, lower mordents at 5 and turns at 6. The player performs each ornament.<br><b>Classical</b> Classical-period piano writing inspired by Mozart, Haydn and Beethoven. Listen for matching opening phrases, Alberti bass and contrasts in touch and dynamics.<br><b>Jazz</b> Syncopation, ii–V–I progressions and grace notes approaching from below<br><b>Modern</b> Repeating patterns with occasional grace notes and upper mordents<br><b>Anime</b> Japanese pop progressions, recurring melodies, grace notes and turns</p><details><summary>Difficulty levels</summary><ol>'+levelGuide.map(t=>'<li>'+t+'</li>').join('')+'</ol></details><p>Scroll manually to stop automatic following. Pause and play again to resume following. Type a tempo from 30 to 240 BPM. Use repeat to play along or expand to hide the settings. Esc leaves focus mode.</p><p>Download the ABC notation or print to save a PDF.</p><small>Engraved with abcjs. Salamander Grand Piano by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, MP3 samples via Tone.js.</small>'
+ $('content').innerHTML='<h2>Practicing with Prima</h2><p>Choose a key, style, level and length. Generate creates a two-hand piece. Romantic uses 12/8 and the other styles use 4/4.</p><p><b>Romantic</b> Chopin-inspired nocturnes with a dotted-quarter pulse.<br><b>Classical</b> Classical-period piano writing inspired by Mozart, Haydn and Beethoven. Listen for matching opening phrases, Alberti bass and contrasts in touch and dynamics.<br><b>Jazz</b> Syncopation, ii–V–I progressions<br><b>Modern</b> Repeating patterns and layered voices<br><b>Anime</b> Japanese pop progressions, recurring melodies</p><p>When stems point in opposite directions, hold the upper melody for its full value while playing the lower moving notes with the same hand. Ped. indicates sustain pedal and * indicates release. Rubato gently varies timing within the bar.</p><details><summary>Difficulty levels</summary><ol>'+levelGuide.map(t=>'<li>'+t+'</li>').join('')+'</ol></details><p>Scroll manually to stop automatic following. Pause and play again to resume following. Type a tempo from 30 to 240 BPM. Use repeat to play along or expand to hide the settings. Esc leaves focus mode.</p><p>Download the ABC notation or print to save a PDF.</p><small>Engraved with abcjs. Salamander Grand Piano by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, MP3 samples via Tone.js.</small>'
  dialog.showModal()
 }
 $('close').onclick=()=>dialog.close()
@@ -251,15 +256,3 @@ document.onkeydown=e=>{
 $('key').value='C'
 $('length').value=8
 generatePractice()
-
-
-
-
-
-
-
-
-
-
-
-

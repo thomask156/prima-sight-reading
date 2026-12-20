@@ -531,17 +531,6 @@ function chopinBass(texture,level,slot,upper,original){
 
 // A written-out turn around a chord tone. Keep it outside the required
 // scale and leap figures and leave the last dominant free to resolve.
-function decorateChopin(figures,chords,level,pick){
-  if(level<5)return
-  for(let base=0;base<chords.length;base+=8){
-    const slot=base+4,c=chords[slot]
-    const center=6+mod(c.root+pick([0,2])-6,7)
-    figures[slot]=level<7?
-      {kind:'turn',lengths:[2,2,4],notes:[center,center+1,center]}:
-      {kind:'turn',lengths:[2,1,1,1,1,2],notes:[center,center+1,center,center-1,center,center+2]}
-  }
-}
-
 // Plan the soprano as a single line. Keep the best route to each possible
 // pitch, then trace back from the tonic so the cadence shapes the approach.
 function planMelody({key,level,bars,style,texture,evolving},range,tonic,chords,pick,figures,fresh){
@@ -734,9 +723,8 @@ function developFigures(figures,chords,style,level,pick){
   }
 }
 
-// Four dotted-quarter pulses per bar. A written note owns every sound in
-// its ornament, so seeking and highlighting stay on the engraved note.
-function nocturne({key,level,bars,version},pick){
+// Four dotted-quarter pulses per bar.
+function nocturne({key,level,bars,version},pick,design){
   const evolving=version>=10
   const minor=key.endsWith('m'),tonic='CDEFGAB'.indexOf(key[0])
   const home=tonic+(tonic<3?7:0)
@@ -761,12 +749,13 @@ function nocturne({key,level,bars,version},pick){
       const finish=b+4===bars?['I','I']:pick([['I','I'],['vi','vi']])
       const progression=evolving?harmonicPath('Romantic',level,minor,b+4===bars,pick):
         [...opening,cadence,level>=4?'V:':'V',...finish]
+      if(design)shapeHarmony(progression,design,b)
       for(const name of progression)
         chords.push(harmony(name,tonic,minor))
     }
     const state=[new Map(),new Map()],line=['',''],time=[0,0]
     const dynamic=['p','mp','mf','p'][bar]
-    function write(hand,len,degrees,c,ornament){
+    function write(hand,len,degrees,c){
       const t=time[hand]
       const midi=n=>pitch(n,key).midi+(c.changes[mod(n,7)]||0)
       function spell(n){
@@ -775,32 +764,16 @@ function nocturne({key,level,bars,version},pick){
         state[hand].set(n,alt)
         return (alt===before?'':['__','_','=','^','^^'][alt+2])+p.abc
       }
-      const main=degrees[0],above=main+1,below=main-1
-      let prefix='',sounds
-      if(ornament==='grace'){
-        const grace=main<=3?above:below
-        prefix='{/'+spell(grace)+'}'
-        state[hand].delete(grace)
-        sounds=[midi(grace),midi(main)]
-      }else if(ornament==='turn'){
-        prefix='!turn!'
-        sounds=[main,above,main,below,main].map(midi)
-      }else if(ornament==='mordent'){
-        prefix='!lowermordent!'
-        sounds=[main,below,main].map(midi)
-      }
       const pitches=degrees.map(midi)
       const notes=degrees.map(spell).join('')
       const group=degrees.length===1?notes:'['+notes+']'
       if(t&&t%6===0)line[hand]+=' '
       if(!hand&&!t)line[hand]+='!'+dynamic+'!'
-      const slur=!hand&&level>=3&&!ending&&len<12
-      line[hand]+=(slur&&t%12===0?'(':'')+prefix+group+(len===1?'':len)+(slur&&(t+len)%12===0?')':'')
+      line[hand]+=group+(len===1?'':len)
       const x=bar+t/24
       const shape=.77+.29*Math.sin(Math.PI*x/3.65)
       const expression=shape*(hand?(t%6===0 ? .69 : .48):1.06)
-      const e={hand,beat:b*4+t/6,len:len/6,pitches,expression,gate:hand?(t%6===0?2.5:1.1):1.035}
-      if(sounds){e.ornament=ornament;e.sounds=sounds}
+      const e={degrees,hand,beat:b*4+t/6,len:len/6,pitches,expression,gate:hand?(t%6===0?2.5:1.1):1.035}
       events.push(e)
       time[hand]+=len
     }
@@ -817,8 +790,8 @@ function nocturne({key,level,bars,version},pick){
       if(evolving&&slot>=2&&slot<=4)contour[slot]+=pick([-2,-1,0,1,2])
       const n=anchor(contour[slot]),next=anchor(contour[slot]+pick([-2,2]))
       const pending=[]
-      const play=(len,d,orn)=>pending.push([len,d,orn])
-      const figure=pattern=>pattern.forEach(([len,d,orn])=>play(len,d,orn))
+      const play=(len,d,accent=false)=>pending.push([len,d,accent])
+      const figure=pattern=>pattern.forEach(([len,d,accent])=>play(len,d,accent))
       if(ending){
         if(!half)play(24,home)
       }else if(level<=2){
@@ -837,33 +810,32 @@ function nocturne({key,level,bars,version},pick){
         play(4,r+2)
       }else if(slot===5){
         const lead=home-1
-        if(level>=7)figure([[6,home+1,returning?'turn':null],[2,home+3],[2,home+1],[2,lead]])
+        if(level>=7)figure([[6,home+1,returning],[2,home+3],[2,home+1],[2,lead]])
         else figure([[6,home+1],[6,lead]])
       }else if(!slot){
-        const ornament=level>=4?(returning&&level>=6?'turn':'grace'):null
         const hold=level>=5?pick([6,8]):6
-        play(hold,n,ornament)
+        play(hold,n,level>=4)
         if(level>=5){play(10-hold,home+theme[1]);play(2,home+theme[2])}
         else play(6,anchor(theme[1]))
       }else if(slot===1){
-        play(6,n,level>=6?(returning?'grace':'turn'):null)
+        play(6,n,level>=6)
         if(level>=7){const step=pick([-1,1]);figure([[2,n-step],[2,n],[2,n+step]])}
         else play(6,next)
       }else if(slot===2&&level===10){
         const r=4+mod(c.root-4,7)
-        figure([[4,r,'mordent'],[6,r+9],[2,r+7]])
+        figure([[4,r,true],[6,r+9],[2,r+7]])
       }else if(slot===2){
-        play(6,n,level>=5?'mordent':null)
+        play(6,n,level>=5)
         if(level>=8)figure([[2,n+1],[1,n],[1,n-1],[2,n]])
         else play(6,next)
-      }else if(slot===6)play(12,n,level>=6?'grace':null)
+      }else if(slot===6)play(12,n,level>=6)
       else if(level>=7)figure([[4,n],[2,n+1],[1,n+2],[1,n+1],[2,n],[2,n-1]])
       else if(level>=4)figure([[6,n],[2,n-1],[4,next]])
       else figure([[6,n],[6,next]])
 
       if(evolving&&pending.length>=2&&pending.length<=6&&!(level===10&&slot===2)){
         // Let a phrase breathe or connect two stable notes with a passing
-        // tone. Keep the cadence, ornaments and level-specific leaps intact.
+        // tone. Keep the cadence and level-specific leaps intact.
         if(level>=3&&slot<5&&!(level===10&&slot===3)){
           const choice=pick(['hold','connect','connect','unchanged'])
           if(choice==='hold'&&pending.length>=3){
@@ -892,7 +864,7 @@ function nocturne({key,level,bars,version},pick){
         if(options.length){a[0]=pick(options);z[0]=total-a[0]}
         if(level===2&&pick([false,false,true])){a[0]=12;pending.pop()}
       }
-      for(const [len,d,orn] of pending)write(0,len,[d],c,orn)
+      for(const [len,d] of pending)write(0,len,[d],c)
       // A low bass followed by two soft, closely voiced chords per pulse.
       // Keep common tones in the same register between harmonies.
       const bass=bassLow(c.root)
@@ -939,65 +911,14 @@ function nocturne({key,level,bars,version},pick){
   return {texture:'Nocturne',voices,events:events.sort((a,b)=>a.beat-b.beat),chords,midpoints}
 }
 
-function performedNotes(events,bpm){
-  // Give grace notes a short attack and let a turn unfold after the
-  // sustained note. Subdivide its duration without moving the next onset.
-  return events.flatMap(e=>{
-    if(!e.sounds)return [e]
-    const count=e.sounds.length
-    const short=Math.min(e.len*.55/(count-1),bpm/60*(e.ornament==='turn' ? .095 : .074))
-    const delay=e.ornament==='turn'?e.len*.38:0
-    let elapsed=0
-    return e.sounds.map((pitch,i)=>{
-      const len=i===count-1?e.len-elapsed:short+(i===0?delay:0)
-      const note={beat:e.beat+elapsed,len,pitches:i===count-1?e.pitches:[pitch],hand:0,
-        gate:i===count-1?(e.gate??1):.96,
-        expression:(e.expression??1)*(i===count-1||(!i&&delay)?1:.78)}
-      elapsed+=len
-      return note
-    })
-  }).sort((a,b)=>a.beat-b.beat)
+function compose(settings){
+  const {style,version=15}=settings
+  if(!style||version<12)return draft(settings)
+  const design=planForm(settings)
+  design.voiceLeading=version>=15
+  return arrange(draft(settings,design),design)
 }
-
-// Choose a few melodic arrivals, leaving scale runs and rapid arpeggios alone.
-// Rank by phrase position and rhythmic accent without consuming random draws
-// from the accompaniment generator.
-function planOrnaments(style,level,plan,figures,bars){
-  const marks=new Map()
-  if(!plan||level<4)return marks
-  for(let b=0;b<bars;b+=4){
-    const candidates=plan.steps.filter(s=>s.slot>=2*b&&s.slot<2*b+6&&s.len>=2&&
-      !['run','arp'].includes(figures[s.slot]?.kind))
-    const weight=s=>{
-      const off=s.t%4!==0
-      const chord=level>=8&&(s.t===0||level===10&&!off||figures[s.slot]?.kind==='jump')
-      let priority=s.len-(chord?6:0)
-      if(style==='Jazz')priority+=off?6:0
-      if(style==='Anime')priority+=s.slot%8<3?4:0
-      if(style==='Modern')priority+=off?3:0
-      if(style==='Classical')priority+=s.slot%8===5?5:0
-      return priority
-    }
-    candidates.sort((a,b)=>weight(b)-weight(a))
-    const count=level>=7&&style!=='Modern'?2:1
-    const selected=[]
-    for(const s of candidates){
-      if(selected.some(other=>Math.abs(s.slot-other.slot)<2))continue
-      let mark='grace'
-      if(style==='Jazz')mark='scoop'
-      if(style==='Modern'&&level>=7)mark='upper'
-      if(style==='Anime'&&level>=7&&selected.length&&s.len>=3)mark='turn'
-      if(style==='Classical'&&level>=5)
-        mark=s.len>=4&&level>=6?'turn':selected.length?'mordent':'upper'
-      marks.set(2*s.slot+s.t/4,mark)
-      selected.push(s)
-      if(selected.length===count)break
-    }
-  }
-  return marks
-}
-
-function compose({key,level,bars,seed,style,version=11}){
+function draft({key,level,bars,seed,style,version=12},design){
   const evolving=version>=10&&!!style
   if(evolving)for(const letter of key)seed=Math.imul(seed^letter.charCodeAt(0),16777619)
   // Mix nearby seeds before drawing the first phrase.
@@ -1009,7 +930,7 @@ function compose({key,level,bars,seed,style,version=11}){
   }
   const tonic='CDEFGAB'.indexOf(key[0]),minor=key.endsWith('m')
   const voices=[[],[]],events=[],chords=[],midpoints=[]
-  if(version>=9&&style==='Romantic')return nocturne({key,level,bars,version},pick)
+  if(version>=9&&style==='Romantic')return nocturne({key,level,bars,version},pick,design)
   const fresh=version>=6&&style
   const graded=fresh&&level<10
   const classical=version>=8&&style==='Classical'
@@ -1021,7 +942,8 @@ function compose({key,level,bars,seed,style,version=11}){
   for(let b=0;b<bars;b+=4){
     const phrase=evolving?harmonicPath(style,level,minor,b+4===bars,pick):classical?classicalPhrase(level,minor,b+4===bars,pick):
       texture?romanticPhrase(level,minor,b+4===bars,pick):stylePhrase(style,level,minor,b+4===bars,pick)
-    if(classical&&b%8===4)for(let j=0;j<2;j++)phrase[j]=chords[(b-4)*2+j].symbol
+    if(design)shapeHarmony(phrase,design,b)
+    else if(classical&&b%8===4)for(let j=0;j<2;j++)phrase[j]=chords[(b-4)*2+j].symbol
     if(!evolving&&graded&&!texture)varyHarmony(phrase,style,level,b+4===bars,pick)
     for(const symbol of phrase)chords.push(harmony(symbol,tonic,minor))
   }
@@ -1032,14 +954,13 @@ function compose({key,level,bars,seed,style,version=11}){
   const advanced=version>=5&&level===10&&style
   const figures=advanced?advancedFigures(style,chords,pick):graded?gradedFigures(style,level,chords,pick):[]
   if(evolving)developFigures(figures,chords,style,level,pick)
-  if(chopin)decorateChopin(figures,chords,level,pick)
-  if(classical){
+  if(classical&&!design){
     for(let slot=8;slot<chords.length;slot+=16){
       for(let j=0;j<2;j++)figures[slot+j]=figures[slot-8+j]
     }
   }
   const plan=version>=4&&style?planMelody({key,level,bars,style,texture,evolving},range,tonic,chords,pick,figures,fresh):null
-  if(classical){
+  if(classical&&!design){
     // Reprise the first bar literally at the start of the answering phrase.
     const motif=[]
     for(const step of plan.steps){
@@ -1047,7 +968,6 @@ function compose({key,level,bars,seed,style,version=11}){
       if([8,9].includes(step.slot%16))step.note=motif[(step.slot-8)*8+step.t]
     }
   }
-  const ornaments=version>=11?planOrnaments(style,level,plan,figures,bars):new Map()
   let stepIndex=0
   const nearest=(pool,target)=>pool.reduce((a,b)=>Math.abs(b-target)<Math.abs(a-target)?b:a)
   let last=nearest(range.filter(n=>mod(n-tonic,7)===0),low+3)
@@ -1056,53 +976,22 @@ function compose({key,level,bars,seed,style,version=11}){
   for(let b=0;b<bars;b++){
     const end=b===bars-1
     const accidental=[new Map(),new Map()]
-    const courtesy=new Set()
     const lines=['','']
     function add(hand,t,len,notes,chord){
-      let mark=hand?null:ornaments.get(b*4+t/4)
-      let decoration='',sounds
-      if(mark){
-        const n=notes.at(-1)
-        const main=pitch(n,key).midi+(chord.changes[mod(n,7)]||0)
-        const neighbor=d=>pitch(d,'C').midi+
-          (accidental[0].get(d)??(pitch(d,key).midi-pitch(d,'C').midi))
-        const lower=neighbor(n-1),upper=neighbor(n+1)
-        if(notes.length>1&&mark!=='scoop')mark='grace'
-        if(lower>=main||upper<=main||main-lower>2||upper-main>2)
-          mark=mark==='scoop'?'scoop':'grace'
-        if(mark==='scoop'||mark==='grace'){
-          const down=mark==='scoop'||(style!=='Classical'&&lower<main&&main-lower<=2)
-          const d=n+(down?-1:1),natural=pitch(d,'C').midi
-          const desired=mark==='scoop'&&level>=6?main-1:neighbor(d)
-          const alt=desired-natural
-          const written=Math.abs(alt)<=2?desired:neighbor(d)
-          const sign=written===neighbor(d)?'':['__','_','=','^','^^'][written-natural+2]
-          decoration='{/'+sign+pitch(d,key).abc+'}'
-          // Repeat the accidental on the next full-size note if necessary.
-          if(sign)courtesy.add(d)
-          sounds=[written,main]
-        }else{
-          decoration={upper:'!uppermordent!',mordent:'!lowermordent!',turn:'!turn!'}[mark]
-          sounds=mark==='turn'?[main,upper,main,lower,main]:
-            [main,mark==='upper'?upper:lower,main]
-        }
-      }
       const pitches=notes.map(n=>{
         const p=pitch(n,key),natural=pitch(n,'C').midi
         const change=p.midi+(chord.changes[mod(n,7)]||0)-natural
         // Restore the key signature explicitly after a chromatic note in this bar.
         const before=accidental[hand].get(n)??(p.midi-natural)
         accidental[hand].set(n,change)
-        const clarify=!hand&&courtesy.delete(n)
-        const sign=change===before&&!clarify?'':['__','_','=','^','^^'][change+2]
+        const sign=change===before?'':['__','_','=','^','^^'][change+2]
         return {abc:sign+p.abc,midi:natural+change}
       })
       const name=pitches.map(p=>p.abc).join('')
-      const detached=!mark&&classical&&!end&&len>=2&&
+      const detached=classical&&!end&&len>=2&&
         (texture==='Scherzando'?t%4===0:!hand&&t+len===8&&b%2===1)
-      lines[hand]+=(t%4===0?' ':'')+decoration+(detached?'.':'')+(notes.length>1?'['+name+']':name)+(len===1?'':len)
-      const event={beat:b*4+t/4,len:len/4,pitches:pitches.map(p=>p.midi),hand}
-      if(mark){event.ornament=mark;event.sounds=sounds}
+      lines[hand]+=(t%4===0?' ':'')+(detached?'.':'')+(notes.length>1?'['+name+']':name)+(len===1?'':len)
+      const event={degrees:notes,detached,beat:b*4+t/4,len:len/4,pitches:pitches.map(p=>p.midi),hand}
       if(texture){
         const volume=bar=>({p:.63,mp:.79,mf:.96,f:1.12})[phraseDynamics(texture,bar)]
         event.expression=(volume(b)+(volume(b+1)-volume(b))*t/16)*(hand ? .76 : 1)
@@ -1235,12 +1124,17 @@ function labeledVoices(key,{voices,chords,midpoints}){
     }
     return '"'+first+'"'+bar
   })
-  return [treble,voices[1]]
+  return [treble,...voices.slice(1)]
 }
 function notation(piece,voices,count,bpm){
   const compound=piece.style==='Romantic'&&(piece.version??9)>=9
   let abc='X:1\nT:'+piece.name+(piece.style?' ('+piece.style+')':'')+'\nM:'+(compound?'12/8':'4/4')+'\nL:1/16\nQ:'+(compound?'3/8':'1/4')+'='+bpm+'\n%%score { RH | LH }\nV:RH clef=treble\nV:LH clef=bass\nK:'+piece.key+'\n'
-  for(let i=0;i<piece.bars;i+=count) voices.forEach((v,h)=>abc+='[V:'+(h?'LH':'RH')+'] '+v.slice(i,i+count).join(' ')+'\n')
+  const ids=['RH','LH','Inner']
+  if(voices[2]){
+    abc=abc.replace('{ RH | LH }','{ ( RH Inner ) | LH }')
+      .replace('V:LH clef','V:Inner clef=treble\nV:LH clef')
+  }
+  for(let i=0;i<piece.bars;i+=count) (voices[2]?[0,2,1]:[0,1]).forEach(h=>abc+='[V:'+ids[h]+'] '+voices[h].slice(i,i+count).join(' ')+'\n')
   return abc
 }
 // Compare the music itself, ignoring titles, tempo, enharmonic spelling and
@@ -1250,7 +1144,7 @@ function musicIdentity(score){
   const opening=[]
   for(const e of score.events){
     voices[e.hand]+=String.fromCharCode(32+Math.round((score.texture==='Nocturne'?6:4)*e.len),...e.pitches.map(n=>n+64))
-    if(!e.hand&&e.beat<8){
+    if(!e.hand&&!e.inner&&e.beat<8){
       for(let i=0;i<e.len*4;i++)opening.push(e.pitches.at(-1))
     }
   }
@@ -1260,7 +1154,7 @@ function musicIdentity(score){
 // Keep independent transposition-invariant signatures. Timing is omitted
 // from melody so changing durations cannot disguise a repeated tune.
 function musicalShape(score){
-  const line=score.events.filter(e=>!e.hand)
+  const line=score.events.filter(e=>!e.hand&&!e.inner)
   const first=line[0]?.pitches.at(-1)
   const melody=line.map(e=>String.fromCharCode(100+e.pitches.at(-1)-first)).join('')
   const rhythm=line.map(e=>String.fromCharCode(64+Math.round(e.len*12))).join('')
@@ -1320,22 +1214,401 @@ function freshExercise(settings,current,recent,randomSeed){
   }
   return best
 }
-if(typeof module!=='undefined')module.exports={compose,notation,keys,musicIdentity,freshExercise,chordName,labeledVoices,performedNotes,musicalShape}
+if(typeof module!=='undefined')module.exports={compose,notation,keys,musicIdentity,freshExercise,chordName,labeledVoices,musicalShape}
 
+// A section spans four bars. Plan the returns and the harmonic high point
+// before choosing either hand's figures. Older saved seeds bypass this pass.
+function planForm({style,key,bars,level,seed}){
+  const size=bars/4,minor=key.endsWith('m')
+  const variations=size>1&&(seed>>>0)%4===0
+  const rondo=!variations&&size>=5&&(style==='Classical'||(seed&1))
+  const form=size===1?'Period':variations?'Theme and variations':
+    size===2?'Period with answer':rondo?'Rondo':size===3?'ABA':'Expanded ternary'
+  const sections=Array.from({length:size},(_,i)=>{
+    if(!i||i===size-1||variations||rondo&&i%2===0)return 'A'
+    return rondo&&i%4===3?'C':'B'
+  })
+  const peak=Math.min(bars-2,Math.floor(bars*.72))
+  return {style,key,bars,level,minor,form,sections,peak,variations,seed,paths:[],excursions:[]}
+}
 
+function shapeHarmony(path,d,bar){
+  const i=bar/4,section=d.sections[i],prior=d.sections.indexOf(section)
+  if(i!==prior){
+    // Keep the theme recognizable, but leave the cadence free to change.
+    const length=d.variations?4:2
+    path.splice(0,length,...d.paths[prior].slice(0,length))
+    if(path[length-1].includes('/'))path[length]=d.paths[prior][length]
+  }
+  if(i&&d.level>=6&&(section!=='A'||d.sections.length===2||d.variations&&i%2)){
+    // ii–V–I and a second cadence in the dominant (relative major in
+    // minor). Return via a shared chord and the home dominant.
+    const pivot=(d.seed>>>3)%3
+    const away=d.minor?[['IV','vi','I'][pivot],'VII:','iii','vi','IV','VII:','iii','iii']:
+      [['vi','I','iii'][pivot],'V/V','V','iii','vi','V/V','V','V']
+    const last=bar+4===d.bars
+    if(last||d.variations){
+      path.splice(2,6,...away.slice(0,3),'V:',...path.slice(6))
+    }else{
+      path.splice(0,8,...away)
+      if(d.style==='Jazz')path[0]+=':'
+    }
+    d.excursions.push({bar:bar+1,target:d.minor?'relative major':'dominant'})
+  }
+  // An unresolved dominant prepares the final return.
+  if(i===d.sections.length-2&&d.level>=4&&d.style!=='Jazz'&&!d.excursions.some(e=>e.bar===bar+1))
+    path.splice(5,3,'IV','V','V')
+  d.paths.push(path.slice())
+}
 
+const sounding=(n,c,key)=>pitch(n,key).midi+(c.changes[mod(n,7)]||0)
+const nearestDegree=(pool,target)=>pool.reduce((a,b)=>Math.abs(b-target)<Math.abs(a-target)?b:a)
+function repitch(e,degrees,c,key){
+  e.degrees=degrees
+  e.pitches=degrees.map(n=>sounding(n,c,key))
+}
 
+function developTheme(groups,d,chords){
+  // Echo the opening in an answering register. In the middle sections,
+  // reflect its intervals about the local chord tone. Never copy a cadence.
+  const theme=groups[0].map(e=>({...e}))
+  const origin=theme[0].degrees.at(-1)
+  for(let s=2;s<groups.length-2;s+=2){
+    const section=Math.floor(s/8),local=s%8,c=chords[s]
+    const returning=d.sections[section]==='A'
+    const exact=!local&&returning&&(!d.variations||section===d.sections.length-1)
+    if(!exact&&(local>2||d.level>=9&&groups[s].length>=4||
+        d.style==='Romantic'&&d.level===10&&local===2))continue
+    if(!exact&&theme.length>5)continue
+    if(!exact&&local===2&&d.style!=='Anime'&&d.style!=='Classical'&&section)continue
+    if(exact){
+      groups[s]=theme.map(e=>({...e,beat:e.beat+2*s}))
+      continue
+    }
+    // Preserve existing rhythms during development.
+    const pool=Array.from({length:d.level<=5?10:17},(_,i)=>i).filter(c.has)
+    const start=nearestDegree(pool,origin+(returning?2:-2))
+    if(d.level<3)continue
+    groups[s].forEach((e,i)=>{
+      const interval=theme[i%theme.length].degrees.at(-1)-origin
+      const target=start+(returning?interval:-interval)
+      const n=nearestDegree(pool,target)
+      if(e.degrees.length===1&&Math.abs(n-e.degrees[0])<=4)repitch(e,[n],c,d.key)
+    })
+  }
+}
 
+// Score chord inversions by independent voice motion. Keep the bass
+// foundation and characteristic stride leaps, and reserve room for the RH.
+function leadBass(bass,top,c,d,previous){
+  const limit=Math.min(...top.flatMap(e=>e.pitches))
+  const midi=n=>sounding(n,c,d.key)
+  const tones=Array.from({length:19},(_,i)=>i-16).filter(n=>c.has(n)&&midi(n)<limit)
+  for(const e of bass){
+    let notes=e.degrees.slice()
+    const stride=d.level===10&&Math.floor(e.beat/2)%8===4
+    if(!stride&&notes.length>1&&previous&&notes.at(-1)-notes[0]<7&&e.beat%2!==0){
+      const candidates=[notes]
+      for(let k=-1;k<=1;k+=2){
+        const shift=notes.slice()
+        if(k>0)shift.push(shift.shift()+7)
+        else shift.unshift(shift.pop()-7)
+        if(shift.every(n=>tones.includes(n))&&shift.at(-1)-shift[0]<=6)candidates.push(shift)
+      }
+      const cost=ns=>{
+        const motion=ns.reduce((sum,n,i)=>sum+Math.abs(midi(n)-previous[Math.min(i,previous.length-1)])+
+          .55*Math.abs(n-notes[i]),0)
+        if(!d.voiceLeading)return motion
+        const low=midi(ns[0]),high=midi(ns.at(-1))
+        // Close intervals are muddy low on the piano. Prefer common
+        // tones in the middle register and leave space for the melody.
+        return motion+Math.max(0,48-low)*1.8+Math.max(0,4-(limit-high))*3-
+          ns.filter(n=>previous.includes(midi(n))).length*2
+      }
+      notes=candidates.sort((a,b)=>cost(a)-cost(b))[0]
+    }
+    while(midi(notes.at(-1))>=limit)notes=notes.map(n=>n-7)
+    repitch(e,notes,c,d.key)
+    // Compare chord to chord, not to the intervening bass root.
+    if(!d.voiceLeading||!previous||notes.length>1&&notes.at(-1)-notes[0]<7)previous=e.pitches
+  }
+  return previous
+}
 
+// A delayed bass answer to the upper voice, moving in contrary motion.
+// The outer notes are chord tones. Between them is a diatonic passing note.
+function answer(bass,subject,c,d,beat){
+  const motion=subject.at(-1).degrees.at(-1)-subject[0].degrees.at(-1)
+  const direction=motion>0?-1:1
+  const root=bass[0].degrees[0]
+  const first=direction>0?root:root+4
+  const lengths=d.style==='Romantic'?[1,2/3,1/3]:d.style==='Jazz'?[.5,1,.5]:[1,.5,.5]
+  let t=beat
+  return lengths.map((len,i)=>{
+    const e={hand:1,beat:t,len,answer:true}
+    repitch(e,[first+i*direction],c,d.key)
+    t+=len
+    return e
+  })
+}
 
+// Keep finger 5 on the melody. Try all ordered assignments of the four
+// remaining fingers, rejecting stretches and rapid changes of position.
+function playableUnder(high,inner){
+  const maxSpan=[0,5,7,9,12]
+  let paths=[[]]
+  for(const e of inner){
+    let shapes=[[]]
+    for(const pitch of e.pitches){
+      const next=[]
+      for(const shape of shapes)for(let finger=(shape.at(-1)?.finger||0)+1;finger<=4;finger++){
+        if(high-pitch>maxSpan[5-finger])continue
+        if(shape.some(n=>pitch-n.pitch>maxSpan[finger-n.finger]))continue
+        next.push([...shape,{finger,pitch}])
+      }
+      shapes=next
+    }
+    paths=shapes.filter(shape=>paths.some(prev=>shape.every(n=>prev.every(p=>
+      n.pitch===p.pitch||((n.pitch-p.pitch)*(n.finger-p.finger)>0&&
+        Math.abs(n.pitch-p.pitch)<=maxSpan[Math.abs(n.finger-p.finger)])))))
+    if(!paths.length)return false
+  }
+  return true
+}
 
+// Find a playable line under a stationary fifth finger. Keep written
+// subdivisions when there is already a moving figure, and score the
+// whole line so the nearest first note doesn't force a jump later.
+function innerLine(line,bass,pool,c,d,previous){
+  const first=line[0],high=first.pitches.at(-1)
+  const step=d.style==='Romantic'?1/3:.5
+  const tail=line.slice(1)
+  const rhythm=tail.length>=2?tail:Array.from({length:Math.round(2/step)-1},(_,i)=>({
+    beat:first.beat+(i+1)*step,len:step
+  }))
+  const start=[]
+  if(first.degrees.length>1){
+    const chord={hand:0,inner:true,beat:first.beat,len:rhythm[0].beat-first.beat}
+    repitch(chord,first.degrees.slice(0,-1),c,d.key)
+    if(!playableUnder(high,[chord]))return
+    start.push(chord)
+  }
+  let paths=[{notes:start,cost:0}]
+  for(const target of rhythm){
+    const low=bass.findLast(e=>e.beat<=target.beat+1e-6)
+    const next=[]
+    for(const degree of pool){
+      const note={hand:0,inner:true,beat:target.beat,len:target.len}
+      repitch(note,[degree],c,d.key)
+      const pitch=note.pitches[0]
+      for(const path of paths){
+        const last=path.notes.at(-1)?.pitches.at(-1)??previous
+        const motion=last===undefined?0:Math.abs(pitch-last)
+        const doubling=low.pitches.some(p=>mod(pitch-p,12)===0)
+        const original=target.pitches?.at(-1)
+        const cost=path.cost+motion*.65+(motion===0&&path.notes.length?6:0)+
+          (doubling?2:0)+Math.abs(high-pitch-5)*.3+
+          (original===undefined?0:Math.min(8,Math.abs(pitch-original))*.55)
+        const notes=[...path.notes,note]
+        if(playableUnder(high,notes))next.push({notes,cost})
+      }
+    }
+    paths=next.sort((a,b)=>a.cost-b.cost).slice(0,6)
+    if(!paths.length)return
+  }
+  return paths.find(p=>new Set(p.notes.flatMap(e=>e.pitches)).size>=2)?.notes
+}
 
+// Separate the singing note from the figuration underneath. If the
+// existing tail fits under the held finger, retain its pitches and timing.
+function divideTreble(line,bass,c,d,beat,previous,allowFill){
+  const first=line[0],n=first.degrees.at(-1),high=first.pitches.at(-1)
+  const floor=Math.max(...bass.flatMap(e=>e.pitches))
+  const width=d.level>=8?12:d.level>=6?9:7
+  const fits=m=>m>floor&&high-m>=3&&high-m<=width
+  if(!c.has(n))return
+  const tail=line.slice(1)
+  const natural=tail.length>=2&&tail.every(e=>e.pitches.every(fits))&&playableUnder(high,tail)
+  const pool=Array.from({length:7},(_,i)=>n-i-1).filter(k=>c.has(k)&&fits(sounding(k,c,d.key)))
+  const inner=[]
+  if(natural){
+    if(d.voiceLeading&&first.degrees.length>1){
+      const chord={hand:0,inner:true,beat,len:first.len}
+      repitch(chord,first.degrees.slice(0,-1),c,d.key)
+      inner.push(chord)
+    }
+    for(const e of tail)inner.push({...e,inner:true})
+  }else if(d.voiceLeading){
+    if(!allowFill||pool.length<2||line.length>5)return
+    const moving=innerLine(line,bass,pool,c,d,previous)
+    if(!moving)return
+    inner.push(...moving)
+  }else{
+    if(!allowFill||pool.length<2||line.length>5&&beat%16<8)return
+    const compound=d.style==='Romantic'
+    const step=compound?1/3:.5
+    const pattern=compound?(pool.length>=3?[0,1,2,1,0]:[0,1,0,1,0]):
+      d.style==='Modern'?[1,0,1]:[0,1,0]
+    const start=nearestDegree(pool,previous??first.degrees[0])
+    if(start===pool.at(-1))pool.reverse()
+    for(const [i,index] of pattern.entries()){
+      const e={hand:0,inner:true,beat:beat+(i+1)*step,len:step}
+      const degree=pool[Math.min(index,pool.length-1)]
+      repitch(e,[degree],c,d.key)
+      inner.push(e)
+    }
+  }
+  if(!playableUnder(high,inner))return
+  const held={...first,len:2,detached:false,held:true}
+  repitch(held,[n],c,d.key)
+  return {held,inner}
+}
 
+function arrange(score,d){
+  const {chords}=score
+  const groups=()=>chords.map(()=>[])
+  const right=groups(),left=groups(),inner=groups()
+  for(const e of score.events)(e.hand?left:right)[Math.floor(e.beat/2+1e-7)].push(e)
+  developTheme(right,d,chords)
+  let previous,innerEnd
+  for(let s=0;s<chords.length;s++){
+    const c=chords[s],line=right[s]
+    if(!line.length)continue
+    for(const e of line){
+      const notes=e.degrees.slice()
+      while(sounding(notes.at(-1),c,d.key)-sounding(notes[0],c,d.key)>12)notes.shift()
+      repitch(e,notes,c,d.key)
+    }
+    if(d.level>=5&&s%8===3&&s<chords.length-2)
+      left[s]=answer(left[s],right[s-1],c,d,2*s)
+    previous=leadBass(left[s],line,c,d,previous)
+    if(d.level<4||s>=chords.length-3||!left[s].length)continue
+    const allowFill=s%8===1||d.level>=6&&[3,4,5].includes(s%8)
+    // Leave virtuoso gestures and offbeat leaps intact.
+    if((s%8<4||d.style==='Romantic')&&(line.length>=6||line.some((e,i)=>i&&Math.abs(e.pitches.at(-1)-line[i-1].pitches.at(-1))>=12)))continue
+    const split=divideTreble(line,left[s],c,d,s*2,innerEnd,allowFill)
+    if(split){
+      right[s]=[split.held]
+      inner[s]=split.inner
+      innerEnd=d.voiceLeading?split.inner.at(-1).pitches.at(-1):split.inner.at(-1).degrees[0]
+    }
+  }
+  const parts=[right,left]
+  if(inner.some(g=>g.length))parts.push(inner)
+  score.design=d
+  express(parts,d)
+  score.events=parts.flat(2).sort((a,b)=>a.beat-b.beat)
+  engrave(score,parts,d)
+  return score
+}
 
+function express(parts,d){
+  const lyrical=['Romantic','Anime','Modern'].includes(d.style)
+  const compound=d.style==='Romantic'
+  const dynamics=['p','mp','mf','f']
+  const start=lyrical?0:1
+  const contour=b=>b<=d.peak?start+(3-start)*b/d.peak:3-(3-start)*(b-d.peak)/(d.bars-1-d.peak)
+  const volume=b=>.64+.16*contour(Math.min(d.bars-1,b))
+  for(let s=0;s<parts[0].length;s++){
+    const bar=Math.floor(s/2),end=bar===d.bars-1
+    for(const [v,groups] of parts.entries()){
+      const group=groups[s]
+      if(!group.length)continue
+      const first=group[0],last=group.at(-1)
+      for(const e of group){
+        const accent=d.style==='Jazz'&&!v&&e.beat%1===.5&&e.len>=1
+        const detached=!e.held&&(e.detached||
+          d.style==='Modern'&&v===1&&e.len<=.5&&s%2===0)
+        e.expression=volume(e.beat/4)*(v===2 ? .52 : v===1 ? (e.answer ? .81 : .67) : 1)*(accent?1.13:1)
+        e.art=detached?'.':accent?'!accent!':e.held?'!tenuto!':''
+        e.gate=detached ? .48 : e.held?1:e.answer ? .97 : v===1 ? .82 : lyrical?1:.94
+        e.prefix=''
+      }
+      if(!v){
+        if(!(s%2)){
+          const mark=Math.round(contour(bar))
+          if(!bar||mark!==Math.round(contour(bar-1)))first.prefix+='!'+dynamics[mark]+'!'
+          if((compound||d.style==='Anime')&&!bar&&d.level>=4)first.prefix+='"^rubato"'
+        }
+      }
+      if(v===1&&lyrical&&d.level>=4&&group.length>1&&!group.some(e=>e.art==='.')){
+        // Sustain the bass foundation. Repeated keys damp the old sample
+        // before its next attack, even when the other notes still ring.
+        const release=end?4*d.bars:2*s+2
+        first.prefix+='"_Ped."'
+        last.prefix+='"_*"'
+        for(const [i,e] of group.entries()){
+          const repeat=group.slice(i+1).find(next=>next.pitches.some(p=>e.pitches.includes(p)))
+          e.pedalUntil=repeat?.beat??release
+        }
+      }
+    }
+    if(s%2===0&&d.level>=3&&!end){
+      const barNotes=parts[0][s].concat(parts[0][s+1])
+      const hairpin=bar===d.peak-1?'crescendo':bar===d.peak?'diminuendo':null
+      if(hairpin&&barNotes.length>1){
+        barNotes[0].prefix='!'+hairpin+'(!'+barNotes[0].prefix
+        barNotes.at(-1).hairpinEnd='!'+hairpin+')!'
+      }
+    }
+  }
+}
 
+// Store a monotone mapping between score beats and performance beats.
+// Each bar still takes exactly four pulses, including after tempo changes.
+function performanceBeat(beat,style,inverse=false){
+  const amount=style==='Romantic' ? .13 : style==='Anime' ? .06 : 0
+  if(!amount)return beat
+  const warp=x=>x+amount*Math.sin(Math.PI*x/2)
+  if(!inverse)return warp(beat)
+  let x=beat
+  for(let i=0;i<8;i++)x+=beat-warp(x)
+  return x
+}
 
-
-
+function engrave(score,parts,d){
+  const unit=d.style==='Romantic'?6:4
+  const duration=t=>t===1?'':String(t)
+  const signs=['__','_','=','^','^^']
+  score.midpoints=[]
+  score.voices=parts.map((groups,v)=>Array.from({length:d.bars},(_,bar)=>{
+    const state=new Map()
+    let text='',cursor=0
+    function spell(n,midi){
+      const base=pitch(n,'C'),normal=pitch(n,d.key).midi
+      const before=state.get(n)??normal
+      const explicit=midi!==before
+      state.set(n,midi)
+      return (explicit?signs[midi-base.midi+2]:'')+base.abc
+    }
+    function gap(to){
+      while(to>cursor){
+        const len=[24,16,12,8,6,4,3,2,1].find(x=>x<=to-cursor)
+        text+=' x'+duration(len)
+        cursor+=len
+      }
+      cursor=to
+    }
+    for(const e of groups[2*bar].concat(groups[2*bar+1])){
+      const tick=Math.round((e.beat-bar*4)*unit)
+      if(v===2&&tick>cursor){
+        gap(tick-tick%(unit*2))
+        if(tick>cursor)text+=' z'+duration(tick-cursor)+' '
+        cursor=tick
+      }
+      gap(tick)
+      if(!v&&tick===unit*2)score.midpoints[bar]=text.length
+      if(tick%unit===0&&text)text+=' '
+      text+=(e.hairpinEnd||'')+e.prefix+e.art
+      const notes=e.degrees.map((n,i)=>spell(n,e.pitches[i])).join('')
+      const len=Math.round(unit*e.len)
+      text+=(e.degrees.length>1?'['+notes+']':notes)+duration(len)
+      cursor+=len
+    }
+    gap(4*unit)
+    return text.trim()+(bar===d.bars-1?' |]':' |')
+  }))
+}
 
 </script><script>
 function originalPiece({key,level,bars,seed}){
@@ -1440,7 +1713,7 @@ for(let n=1;n<=10;n++){
 }
 const compound=p=>p.version>=9&&p.style==='Romantic'
 let userTempo=false
-const describe=p=>[p.texture||p.style,keys[p.key].label,'Level '+p.level,p.bars+' bars',compound(p)?'12/8 · dotted-quarter beat':''].filter(Boolean).join('  ·  ')
+const describe=p=>[p.texture||p.style,p.form,keys[p.key].label,'Level '+p.level,p.bars+' bars',compound(p)?'12/8 · dotted-quarter beat':''].filter(Boolean).join('  ·  ')
 function loadPiece(p,prepared){
  stop();piece=p;score=prepared||(p.version?compose(p):originalPiece(p));pos=0
  if(!userTempo){bpm=compound(p)?48:80;$('bpm').value=bpm}
@@ -1463,13 +1736,14 @@ function scoreNotation(count){
 }
 function render(printing=false){
  width=$('score').clientWidth
- const dense=piece.level>=8||compound(piece)
+ const dense=!!score.voices[2]||piece.level>=8||compound(piece)
  const count=printing?(dense?2:4):width<500?(dense?1:2):width<800||dense?2:4
  const abc=scoreNotation(count).replace(/^[TQ]:.*\n/gm,'')
- ABCJS.renderAbc('score',abc,{responsive:'resize',staffwidth:Math.max(count*180,printing?950:width-60),add_classes:true,oneSvgPerLine:true,stretchlast:true,paddingtop:12,paddingbottom:12,format:{staffsep:56}})
- for(let h=0;h<2;h++){
+ ABCJS.renderAbc('score',abc,{responsive:'resize',staffwidth:Math.max(count*180,printing?950:width-60),add_classes:true,oneSvgPerLine:true,stretchlast:true,paddingtop:12,paddingbottom:12})
+ const order=score.voices[2]?[0,2,1]:[0,1]
+ for(let h=0;h<order.length;h++){
    const nodes=$('score').querySelectorAll('.abcjs-note.abcjs-v'+h)
-   score.events.filter(e=>e.hand===h).forEach((e,i)=>e.node=nodes[i])
+   score.events.filter(e=>(e.inner?2:e.hand)===order[h]).forEach((e,i)=>e.node=nodes[i])
  }
  highlight()
 }
@@ -1504,11 +1778,12 @@ document.querySelector('form').onsubmit=e=>{
 }
 function generatePractice(){
  const options=names.filter(n=>n!==piece?.name)
- const settings={version:11,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
+ const settings={version:15,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
  const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0]
  let next
  do{next=freshExercise(settings,score||{events:[]},recent,randomSeed)}while(!next||saved.some(p=>p.seed===next.piece.seed))
  if(next.score.texture)next.piece.texture=next.score.texture
+ next.piece.form=next.score.design.form
  remember(next.identity)
  loadPiece(next.piece,next.score)
 }
@@ -1534,7 +1809,7 @@ window.addEventListener('scroll',()=>{
 function highlight(){
  for(const e of score.events){
   const on=playing&&e.beat<=pos&&pos<e.beat+e.len
-  if(following&&on&&e.node&&!e.node.classList.contains('lit')&&!e.hand){
+  if(following&&on&&e.node&&!e.node.classList.contains('lit')&&!e.hand&&!e.inner){
     const box=e.node.getBoundingClientRect()
     if(box.bottom>innerHeight-100||box.top<70)e.node.scrollIntoView({block:'center',behavior:'smooth'})
   }
@@ -1560,28 +1835,31 @@ async function start(){
  playing=true;$('play').innerHTML=icon('pause');$('play').title='Pause'
  ctx??=new AudioContext()
  await ctx.resume()
- const performance=performedNotes(score.events,bpm)
+ const performance=score.events
  const needed=new Set(performance.flatMap(e=>e.pitches.map(sample)))
  await Promise.all([...needed].map(n=>buffers[n]??=ctx.decodeAudioData(Uint8Array.from(atob(samples[n]),c=>c.charCodeAt(0)).buffer).then(b=>buffers[n]=b)))
  if(token!==run)return
  bus=ctx.createGain();bus.connect(ctx.destination)
- origin=ctx.currentTime+.04-pos*60/bpm;index=0
+ const rubato=score.design&&piece.level>=4?piece.style:null
+ const seconds=beat=>performanceBeat(beat,rubato)*60/bpm
+ origin=ctx.currentTime+.04-seconds(pos);index=0
  while(index<performance.length&&performance[index].beat+performance[index].len<=pos)index++
  function tick(){
-   pos=Math.max(0,(ctx.currentTime-origin)*bpm/60)
+   pos=Math.max(0,performanceBeat((ctx.currentTime-origin)*bpm/60,rubato,true))
    if(pos>=piece.bars*4){
      pos=piece.bars*4;stop();display();if(loop)start();return
    }
    while(index<performance.length&&performance[index].beat<=pos+.18*bpm/60){
-     const e=performance[index++],end=origin+(e.beat+e.len*(e.gate??1))*60/bpm
+     const e=performance[index++],end=origin+seconds(e.pedalUntil??(e.beat+e.len*(e.gate??1)))
      if(end<=ctx.currentTime)continue
      for(const n of e.pitches){
        const src=ctx.createBufferSource(),gain=ctx.createGain(),s=sample(n)
        src.buffer=buffers[s];src.playbackRate.value=2**((n-s)/12)
-       const balance=e.expression&&!e.hand&&n!==e.pitches.at(-1) ? .65 : 1
-       gain.gain.value=(e.hand ? .42 : .68)*(e.expression??1)*balance/Math.sqrt(e.pitches.length)
+       const melody=!e.hand&&!e.inner&&score.design?.voiceLeading
+       const balance=melody?(n===e.pitches.at(-1)?1:.38):1/Math.sqrt(e.pitches.length)
+       gain.gain.value=(e.hand ? .42 : .68)*(e.expression??1)*balance
        gain.gain.setTargetAtTime(0,end,e.gate<.6 ? .018 : .06)
-       src.connect(gain).connect(bus);src.start(Math.max(ctx.currentTime,origin+e.beat*60/bpm));src.stop(end+.35)
+       src.connect(gain).connect(bus);src.start(Math.max(ctx.currentTime,origin+seconds(e.beat)));src.stop(end+.35)
      }
    }
    display()
@@ -1631,7 +1909,7 @@ $('library').onclick=()=>{
  dialog.showModal()
 }
 $('help').onclick=()=>{
- $('content').innerHTML='<h2>Practicing with Prima</h2><p>Choose a key, style, level and length. Generate creates a two-hand piece. Romantic uses 12/8 and the other styles use 4/4.</p><p><b>Romantic</b> Chopin-inspired nocturnes with a dotted-quarter pulse. Grace notes enter at level 4, lower mordents at 5 and turns at 6. The player performs each ornament.<br><b>Classical</b> Classical-period piano writing inspired by Mozart, Haydn and Beethoven. Listen for matching opening phrases, Alberti bass and contrasts in touch and dynamics.<br><b>Jazz</b> Syncopation, ii–V–I progressions and grace notes approaching from below<br><b>Modern</b> Repeating patterns with occasional grace notes and upper mordents<br><b>Anime</b> Japanese pop progressions, recurring melodies, grace notes and turns</p><details><summary>Difficulty levels</summary><ol>'+levelGuide.map(t=>'<li>'+t+'</li>').join('')+'</ol></details><p>Scroll manually to stop automatic following. Pause and play again to resume following. Type a tempo from 30 to 240 BPM. Use repeat to play along or expand to hide the settings. Esc leaves focus mode.</p><p>Download the ABC notation or print to save a PDF.</p><small>Engraved with abcjs. Salamander Grand Piano by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, MP3 samples via Tone.js.</small>'
+ $('content').innerHTML='<h2>Practicing with Prima</h2><p>Choose a key, style, level and length. Generate creates a two-hand piece. Romantic uses 12/8 and the other styles use 4/4.</p><p><b>Romantic</b> Chopin-inspired nocturnes with a dotted-quarter pulse.<br><b>Classical</b> Classical-period piano writing inspired by Mozart, Haydn and Beethoven. Listen for matching opening phrases, Alberti bass and contrasts in touch and dynamics.<br><b>Jazz</b> Syncopation, ii–V–I progressions<br><b>Modern</b> Repeating patterns and layered voices<br><b>Anime</b> Japanese pop progressions, recurring melodies</p><p>When stems point in opposite directions, hold the upper melody for its full value while playing the lower moving notes with the same hand. Ped. indicates sustain pedal and * indicates release. Rubato gently varies timing within the bar.</p><details><summary>Difficulty levels</summary><ol>'+levelGuide.map(t=>'<li>'+t+'</li>').join('')+'</ol></details><p>Scroll manually to stop automatic following. Pause and play again to resume following. Type a tempo from 30 to 240 BPM. Use repeat to play along or expand to hide the settings. Esc leaves focus mode.</p><p>Download the ABC notation or print to save a PDF.</p><small>Engraved with abcjs. Salamander Grand Piano by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, MP3 samples via Tone.js.</small>'
  dialog.showModal()
 }
 $('close').onclick=()=>dialog.close()
@@ -1645,24 +1923,8 @@ $('key').value='C'
 $('length').value=8
 generatePractice()
 
-
-
-
-
-
-
-
-
-
-
-
-
 </script>
 </html>
-
-
-
-
 
 <!--
 Copyright (c) 2009-2024 Paul Rosen and Gregory Dyke

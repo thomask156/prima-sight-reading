@@ -2,6 +2,14 @@
 
 Open **Prima.html** in a browser to practice piano sight reading offline. Choose a key, style, difficulty from 1 to 10, and piece length. Generate a score, toggle chord names, and adjust the playback tempo. The browser composes each piece locally.
 
+## Reading the score
+
+Starting at level 4, the treble staff can carry two independent voices. Hold the upper, stems-up melody for its full duration while playing the stems-down notes with the same hand. An inner-voice rest applies only to that voice. Playback and ABC export preserve both parts.
+
+The title line shows the form. Try 12 or more bars for longer thematic returns and level 6 or higher for excursions to related keys. Dynamics and articulation shape each phrase. In lyrical passages, Ped. and * indicate pedal changes. The player approximates pedaling with bass sustain and keeps each bar at the selected tempo when adding rubato.
+
+Saved pieces retain their generation settings and use the simplified notation.
+
 ## Development
 
 Use Node.js 24. No package installation is needed.

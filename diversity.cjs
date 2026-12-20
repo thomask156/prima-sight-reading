@@ -6,7 +6,7 @@ for(const style of ['Romantic','Classical','Modern','Anime','Jazz']){
   let score={events:[]},history=[],seed=0
   const sets=Array.from({length:4},()=>new Set())
   for(let i=0;i<(level===8?100:12);i++){
-   const params={version:10,key:keys[i%7],style,bars:level===8?8:4,level}
+   const params={version:15,key:keys[i%7],style,bars:level===8?8:4,level}
    const next=freshExercise(params,score,history,()=>++seed)
    assert.ok(next,JSON.stringify(params))
    const shape=musicalShape(next.score)

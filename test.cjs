@@ -1,4 +1,6 @@
-const {compose,notation,keys}=require('./music')
+const {compose:generate,notation,keys}=require('./music')
+// Regression suite for the single-voice saved score format.
+const compose=p=>generate({version:11,...p})
 const assert=require('node:assert/strict')
 const {parseOnly}=require('./abcjs')
 const styles=[undefined,'Romantic','Classical','Jazz','Modern','Anime']
@@ -184,22 +186,18 @@ for(const style of ['Romantic','Classical']){
    assert.ok(s.events.every(e=>e.gate<1))
   }else{
    assert.ok(s.events.every(e=>e.gate>1))
-   const turn=right.filter(e=>e.beat>=8&&e.beat<10).map(e=>e.pitches.at(-1))
-   assert.equal(turn[0],turn[2])
-   assert.equal(turn[2],turn[4])
-   assert.ok(turn[1]>turn[0]&&turn[3]<turn[0])
   }
  }
  assert.deepEqual([...kinds].sort(),style==='Classical'?['Allegro','Scherzando','Sonatina']:['Nocturne','Prelude','Étude'])
 }
-console.log('Period phrasing, articulation and ornament checks passed')
+console.log('Period articulation and playback checks passed')
 
 
 const vm=require('node:vm')
 const html=require('node:fs').readFileSync('Prima.html','utf8')
 const bundle=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1])
 assert.equal(bundle.length,5)
-const local=vm.runInNewContext(bundle[2]+';({freshExercise,performedNotes})',{})
+const local=vm.runInNewContext(bundle[2]+';({freshExercise,compose})',{})
 let current={events:[]},seed=0
 const seen=[]
 for(let i=0;i<50;i++){
@@ -207,36 +205,24 @@ for(let i=0;i<50;i++){
  assert.ok(!seen.includes(r.identity))
  seen.push(r.identity)
  current=r.score
- const ornaments=current.events.filter(e=>e.ornament)
- for(const kind of ['turn','mordent','grace'])assert.ok(ornaments.some(e=>e.ornament===kind))
- for(const e of ornaments)for(const bpm of [30,48,120,240]){
-   const played=local.performedNotes([e],bpm)
-   assert.ok(played.every(x=>x.len>0))
-   assert.ok(Math.abs(played.at(-1).beat+played.at(-1).len-e.beat-e.len)<1e-7)
-   assert.equal(played.at(-1).pitches[0],e.pitches[0])
- }
+ assert(current.events.every(e=>!e.ornament&&!e.sounds))
 }
-console.log('50 offline nocturnes and ornament timing passed')
+console.log('50 offline nocturnes passed')
 
-
-for(const style of styles.filter(Boolean)){
- const kinds=new Set()
- for(let level=1;level<=10;level++)for(const key in keys){
-  const p={key,style,level,version:11,seed:51,bars:4}
-  const s=compose(p)
-  const marked=s.events.filter(e=>e.ornament)
-  assert.equal(marked.length>0,level>=4,JSON.stringify(p))
-  const tune=parseOnly(notation(p,labeledVoices(key,s),2,80))[0]
+for(const style of styles.filter(Boolean))for(const version of [8,9,10,11,12,13,14,15]){
+ for(let level=1;level<=10;level++){
+  const p={key:'Eb',style,level,version,seed:51,bars:8}
+  const s=local.compose(p)
+  assert(s.events.every(e=>!e.sounds&&!e.ornament&&!e.tieIn&&!e.tieOut))
+  const tune=parseOnly(notation(p,labeledVoices(p.key,s),2,80))[0]
   assert.equal(tune.warnings,undefined)
-  const printed=tune.lines.flatMap(l=>l.staff[0].voices[0]).filter(n=>n.gracenotes||n.decoration?.some(d=>['turn','lowermordent','uppermordent'].includes(d)))
-  assert.equal(printed.length,marked.length)
-  for(const e of marked){
-   kinds.add(e.ornament)
-   const notes=local.performedNotes([e],120)
-   assert.ok(notes.every(n=>Number.isFinite(n.expression)&&n.len>0&&n.pitches.every(Number.isFinite)))
-   assert.deepEqual(notes.at(-1).pitches,e.pitches)
-   assert.ok(Math.abs(notes.reduce((t,n)=>t+n.len,0)-e.len)<1e-7)
+  for(const line of tune.lines)for(const staff of line.staff)for(const voice of staff.voices){
+   for(const n of voice){
+    assert(!n.gracenotes&&!n.decoration?.some(d=>/turn|mordent|trill/.test(d)))
+    for(const x of [n,...(n.pitches||[])])assert(!x.startSlur&&!x.endSlur&&!x.startTie&&!x.endTie)
+   }
   }
  }
- console.log(style,[...kinds])
 }
+console.log('400 new and saved scores without ornaments, slurs or ties passed')
+require('./polyphony.cjs')
