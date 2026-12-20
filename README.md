@@ -8,6 +8,8 @@ Starting at level 4, the treble staff can carry two independent voices. Hold the
 
 The title line shows the form. Try 12 or more bars for longer thematic returns and level 6 or higher for excursions to related keys. Dynamics and articulation shape each phrase. In lyrical passages, Ped. and * indicate pedal changes. The player approximates pedaling with bass sustain and keeps each bar at the selected tempo when adding rubato.
 
+Anime pieces open with a short melody that returns over a rolling accompaniment. At higher levels the answering phrases introduce runs, arpeggios and syncopated leaps. Try eight bars or more to hear the return.
+
 Saved pieces retain their generation settings and use the simplified notation.
 
 ## Development

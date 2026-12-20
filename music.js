@@ -445,9 +445,10 @@ function chopinBass(texture,level,slot,upper,original){
 // scale and leap figures and leave the last dominant free to resolve.
 // Plan the soprano as a single line. Keep the best route to each possible
 // pitch, then trace back from the tonic so the cadence shapes the approach.
-function planMelody({key,level,bars,style,texture,evolving},range,tonic,chords,pick,figures,fresh){
+function planMelody({key,level,bars,style,texture,evolving,lyrical},range,tonic,chords,pick,figures,fresh){
   const anime=style==='Anime'
-  const hook=evolving?Array.from({length:pick([4,5,6,7])},()=>pick([0,1,2,3,4])):
+  const contour=lyrical?animeContour(range,tonic,pick):null
+  const hook=lyrical?[]:evolving?Array.from({length:pick([4,5,6,7])},()=>pick([0,1,2,3,4])):
     pick([[0,2,1,3],[1,0,3,2],[0,1,3,1],[2,0,1,3]])
   const rhythm=[]
   const steps=[]
@@ -460,36 +461,67 @@ function planMelody({key,level,bars,style,texture,evolving},range,tonic,chords,p
     rhythm.push(lengths)
     let t=0
     for(const [index,len] of lengths.entries()){
-      const motif=evolving?hook[(Math.floor(t/2)+phrase*2)%hook.length]:hook[(Math.floor(t/2)+slot%2*2)%4]
-      const lift=texture?[0,1,2,1,3,1,0,-1][phrase]:anime&&phrase>=2&&phrase<4?2:0
-      const target=range[0]+(range.length-1)*(.2+.15*motif)+lift
+      let target
+      if(lyrical)target=contour(slot,t)
+      else{
+        const motif=evolving?hook[(Math.floor(t/2)+phrase*2)%hook.length]:hook[(Math.floor(t/2)+slot%2*2)%4]
+        const lift=texture?[0,1,2,1,3,1,0,-1][phrase]:anime&&phrase>=2&&phrase<4?2:0
+        target=range[0]+(range.length-1)*(.2+.15*motif)+lift
+      }
       steps.push({slot,t,len,target,fixed:figure?.notes?.[index]})
       t+=len
     }
   }
   steps.push({slot:bars*2-2,t:0,len:16,target:tonic})
   rhythm.push([16])
+  const refrain=new Map()
   let paths=[]
   for(const [i,step] of steps.entries()){
     const {slot,t,len,target}=step,c=chords[slot]
     const final=i===steps.length-1
-    const weak=(level>=4&&t%4!==0&&len<=2&&t+len<8)||
+    // Commit the opening once, then plan *into* every return. Overwriting
+    // the melody afterwards can strand a passing note or force a big leap.
+    if(lyrical&&slot===2&&!t&&bars>4){
+      let best=paths.reduce((a,b)=>a.cost<b.cost?a:b)
+      paths=[best]
+      for(let j=i-1;j>=0;j--){
+        refrain.set(steps[j].slot*8+steps[j].t,best.n)
+        best=best.parent
+      }
+    }
+    const reprise=lyrical&&slot>=8&&slot%8<2&&lyrical.sections[Math.floor(slot/8)]==='A'
+    const weak=(level>=4&&t%4!==0&&len<=2&&(t+len<8||lyrical&&slot%8!==1))||
       (level>=2&&level<=3&&t===4&&chords[slot+1].symbol===c.symbol)
     const next=[]
-    for(const n of step.fixed===undefined?range:[step.fixed]){
+    // Allow a whole run to move by an octave to meet the surrounding
+    // melody. All notes of that figure must use the same displacement.
+    const choices=step.fixed===undefined?range:lyrical?
+      [step.fixed-7,step.fixed,step.fixed+7].filter(n=>n>=2&&n<=20):[step.fixed]
+    for(const n of choices){
+      if(reprise&&n!==refrain.get(slot%8*8+t))continue
       const passing=step.fixed===undefined&&!c.has(n)
       if(passing&&!weak)continue
       if(final&&mod(n-tonic,7)!==0)continue
       const midi=pitch(n,key).midi+(c.changes[mod(n,7)]||0)
-      const variation=final?0:fresh?pick([0,.6,1.2,2.4,3.6,5]):pick([0,.25,.5,.75,1])
-      const local=final?0:Math.abs(n-target)*(texture ? .58 : anime ? .66 : .32)+variation
+      const variation=final?0:lyrical?pick([0,.35,.7,1.2,1.7]):fresh?pick([0,.6,1.2,2.4,3.6,5]):pick([0,.25,.5,.75,1])
+      const local=final?0:Math.abs(n-target)*(lyrical ? .91 : texture ? .58 : anime ? .66 : .32)+variation
       let best=Infinity,parent
       for(const prev of paths){
+        if(lyrical&&step.fixed!==undefined&&t&&n-step.fixed!==prev.n-steps[i-1].fixed)continue
         const delta=n-prev.n,span=Math.abs(delta),interval=Math.abs(midi-prev.midi)
         // Unaccented dissonances enter and leave by step.
         if((prev.passing||passing)&&(span!==1||interval>2))continue
         if(prev.passing&&passing)continue
         let cost=prev.cost+Math.max(0,span-2)*.8
+        if(lyrical&&(!t||step.fixed===undefined)){
+          // Reward vocal steps, discourage register changes and oscillation.
+          if(span===1)cost-=.85
+          if(interval>4)cost+=(interval-4)*1.4
+          if(prev.parent?.n===n&&prev.n!==n)cost+=1.25
+          if(!span&&prev.parent?.n===n)cost+=4
+          if(t===0&&prev.c!==c&&prev.c.offsets.includes(6)&&mod(prev.n-prev.c.root,7)===6&&delta!==-1)cost+=2
+          if(final&&![1,-2].includes(midi-prev.midi))cost+=30
+        }
         if(texture==='Nocturne'&&span===1)cost-=.85
         if(texture&&t===0&&prev.c.symbol==='vii°:'&&mod(prev.n-prev.c.root,7)===0&&delta!==1)cost+=9
         if(!span)cost+=prev.c.symbol===c.symbol?2.8:1.1
@@ -824,10 +856,11 @@ function nocturne({key,level,bars,version},pick,design){
 }
 
 function compose(settings){
-  const {style,version=15}=settings
+  const {style,version=16}=settings
   if(!style||version<12)return draft(settings)
   const design=planForm(settings)
   design.voiceLeading=version>=15
+  design.anime=version>=16&&style==='Anime'
   return arrange(draft(settings,design),design)
 }
 function draft({key,level,bars,seed,style,version=12},design){
@@ -852,9 +885,9 @@ function draft({key,level,bars,seed,style,version=12},design){
     version>=7&&style==='Romantic'?pick(level>=7?
     ['Nocturne','Character piece','Concert étude']:['Nocturne','Character piece']):null
   for(let b=0;b<bars;b+=4){
-    const phrase=evolving?harmonicPath(style,level,minor,b+4===bars,pick):classical?classicalPhrase(level,minor,b+4===bars,pick):
+    const phrase=design?.anime?animeHarmony(design,b,pick):evolving?harmonicPath(style,level,minor,b+4===bars,pick):classical?classicalPhrase(level,minor,b+4===bars,pick):
       texture?romanticPhrase(level,minor,b+4===bars,pick):stylePhrase(style,level,minor,b+4===bars,pick)
-    if(design)shapeHarmony(phrase,design,b)
+    if(design&&!design.anime)shapeHarmony(phrase,design,b)
     else if(classical&&b%8===4)for(let j=0;j<2;j++)phrase[j]=chords[(b-4)*2+j].symbol
     if(!evolving&&graded&&!texture)varyHarmony(phrase,style,level,b+4===bars,pick)
     for(const symbol of phrase)chords.push(harmony(symbol,tonic,minor))
@@ -864,14 +897,14 @@ function draft({key,level,bars,seed,style,version=12},design){
   const range=Array.from({length:high-low+1},(_,i)=>low+i)
   // Older bookmarks use their original random sequence and melody rules.
   const advanced=version>=5&&level===10&&style
-  const figures=advanced?advancedFigures(style,chords,pick):graded?gradedFigures(style,level,chords,pick):[]
-  if(evolving)developFigures(figures,chords,style,level,pick)
+  const figures=design?.anime?animeFigures(design,chords,pick):advanced?advancedFigures(style,chords,pick):graded?gradedFigures(style,level,chords,pick):[]
+  if(evolving&&!design?.anime)developFigures(figures,chords,style,level,pick)
   if(classical&&!design){
     for(let slot=8;slot<chords.length;slot+=16){
       for(let j=0;j<2;j++)figures[slot+j]=figures[slot-8+j]
     }
   }
-  const plan=version>=4&&style?planMelody({key,level,bars,style,texture,evolving},range,tonic,chords,pick,figures,fresh):null
+  const plan=version>=4&&style?planMelody({key,level,bars,style,texture,evolving,lyrical:design?.anime?design:null},range,tonic,chords,pick,figures,fresh):null
   if(classical&&!design){
     // Reprise the first bar literally at the start of the answering phrase.
     const motif=[]
@@ -954,7 +987,9 @@ function draft({key,level,bars,seed,style,version=12},design){
         const notes=[melody]
         const figure=figures[slot]
         const accent=end||((!figure||figure.kind==='free')?t===start||level===10&&strong:figure.kind==='jump'&&len>=3)
-        if(level>=8&&accent){
+        if(design?.anime&&end&&c.symbol==='I+2'){
+          notes.unshift(melody-6,melody-5)
+        }else if(level>=8&&accent&&(!design?.anime||end||len>=3)){
           const under=Array.from({length:7},(_,i)=>melody-i-1).filter(n=>n>=3&&c.has(n))
           const size=end||level===10&&(t===start||figure)?3:2
           for(const n of under){
@@ -966,9 +1001,10 @@ function draft({key,level,bars,seed,style,version=12},design){
         t+=len
       }
       // Each accompaniment pattern spans half a bar, except sustained bass notes.
-      const bass=level>=7||style==='Jazz'||graded&&level===6?mod(c.root+14,7)-14:mod(c.root+12,7)-12
+      const bass=design?.anime&&level>=5?mod(c.root+13,7)-13:
+        level>=7||style==='Jazz'||graded&&level===6?mod(c.root+14,7)-14:mod(c.root+12,7)-12
       const upper=c.offsets.includes(6)?6:4
-      let pattern=end?null:graded?gradedBass(style,level,slot,upper,pick):accompaniment(style,level,half,upper,pick)
+      let pattern=end?null:design?.anime?animeBass(level,slot,c,figures[slot]):graded?gradedBass(style,level,slot,upper,pick):accompaniment(style,level,half,upper,pick)
       if(classical&&!end)pattern=classicalBass(texture,level,slot,upper,pattern)
       else if(chopin&&!end)pattern=chopinBass(texture,level,slot,upper,pattern)
       else if(texture&&!end)pattern=romanticBass(texture,level,slot,upper,pattern)
@@ -977,7 +1013,7 @@ function draft({key,level,bars,seed,style,version=12},design){
         // descending broken chord. The other hand keeps its own rhythm.
         pattern=[[2,0],[3,7,9],[1,7],[1,4],[1,2]]
       }
-      if(end)pattern=[[16,...(level>=7?[0,7]:plan&&level>=5?[0,2,4]:[0])]]
+      if(end)pattern=[[16,...(design?.anime&&level>=5?[0,4]:level>=7?[0,7]:plan&&level>=5?[0,2,4]:[0])]]
       if(!pattern){
         if(level<3){if(half)continue;pattern=[[16,0]]}
         else if(level<5)pattern=[[8,half&&chords[slot-1].symbol===c.symbol?4:0]]
@@ -1240,6 +1276,11 @@ function leadBass(bass,top,c,d,previous){
       notes=candidates.sort((a,b)=>cost(a)-cost(b))[0]
     }
     while(midi(notes.at(-1))>=limit)notes=notes.map(n=>n-7)
+    if(d.anime&&notes.length===2&&midi(notes[0])<45&&midi(notes[1])-midi(notes[0])<5){
+      // Open a low third into a sixth when the right hand leaves room.
+      // Otherwise keep the upper tone over the already sounding root.
+      notes=midi(notes[0]+7)<limit?[notes[1],notes[0]+7]:[notes[1]]
+    }
     repitch(e,notes,c,d.key)
     // Compare chord to chord, not to the intervening bass root.
     if(!d.voiceLeading||!previous||notes.length>1&&notes.at(-1)-notes[0]<7)previous=e.pitches
@@ -1258,7 +1299,10 @@ function answer(bass,subject,c,d,beat){
   let t=beat
   return lengths.map((len,i)=>{
     const e={hand:1,beat:t,len,answer:true}
-    repitch(e,[first+i*direction],c,d.key)
+    // A pedaled answer must not accumulate low adjacent seconds. Use a
+    // broken dominant that leaves the lead free to resolve by step.
+    const degree=d.anime?root+[0,4,c.offsets.includes(6)?6:2][i]:first+i*direction
+    repitch(e,[degree],c,d.key)
     t+=len
     return e
   })
@@ -1381,7 +1425,7 @@ function arrange(score,d){
   const groups=()=>chords.map(()=>[])
   const right=groups(),left=groups(),inner=groups()
   for(const e of score.events)(e.hand?left:right)[Math.floor(e.beat/2+1e-7)].push(e)
-  developTheme(right,d,chords)
+  if(!d.anime)developTheme(right,d,chords)
   let previous,innerEnd
   for(let s=0;s<chords.length;s++){
     const c=chords[s],line=right[s]
@@ -1391,10 +1435,11 @@ function arrange(score,d){
       while(sounding(notes.at(-1),c,d.key)-sounding(notes[0],c,d.key)>12)notes.shift()
       repitch(e,notes,c,d.key)
     }
-    if(d.level>=5&&s%8===3&&s<chords.length-2)
+    if(d.level>=5&&s%8===(d.anime?5:3)&&s<chords.length-2)
       left[s]=answer(left[s],right[s-1],c,d,2*s)
     previous=leadBass(left[s],line,c,d,previous)
     if(d.level<4||s>=chords.length-3||!left[s].length)continue
+    if(d.anime&&(s%8<4||s%8===5||line.length>=4))continue
     const allowFill=s%8===1||d.level>=6&&[3,4,5].includes(s%8)
     // Leave virtuoso gestures and offbeat leaps intact.
     if((s%8<4||d.style==='Romantic')&&(line.length>=6||line.some((e,i)=>i&&Math.abs(e.pitches.at(-1)-line[i-1].pitches.at(-1))>=12)))continue
@@ -1432,6 +1477,10 @@ function express(parts,d){
         const detached=!e.held&&(e.detached||
           d.style==='Modern'&&v===1&&e.len<=.5&&s%2===0)
         e.expression=volume(e.beat/4)*(v===2 ? .52 : v===1 ? (e.answer ? .81 : .67) : 1)*(accent?1.13:1)
+        if(d.anime){
+          if(v===1)e.expression*=e===first ? .94 : .79
+          if(!v)e.expression*=e.len<.5 ? .82 : e.len>=1?1.08:.97
+        }
         e.art=detached?'.':accent?'!accent!':e.held?'!tenuto!':''
         e.gate=detached ? .48 : e.held?1:e.answer ? .97 : v===1 ? .82 : lyrical?1:.94
         e.prefix=''
@@ -1520,4 +1569,126 @@ function engrave(score,parts,d){
     gap(4*unit)
     return text.trim()+(bar===d.bars-1?' |]':' |')
   }))
+}
+// Anime: build a four-bar verse from short harmonic motions. The two
+// panels of the opening can connect in several ways. Reserve the last
+// bar for a landing, or a lift into the next section.
+function animeHarmony(d,bar,pick){
+  const {level,minor,bars,sections,paths}=d
+  const index=bar/4,section=sections[index],last=bar+4===bars
+  const returning=index>0&&section==='A'
+  const dominant=level>=5?'V:':'V'
+  let path
+  if(level<=3){
+    const first=pick(['I','IV','vi','I'])
+    const second=pick((minor?['VII','vi','IV','iii']:['iii','IV','vi','ii']).filter(n=>n!==first))
+    path=[first,second,last?'V':minor?'VII':'V',last?'I':pick(['I','vi'])].flatMap(n=>[n,n])
+  }else{
+    const opening=pick(minor?
+      [['vi','VII'],['vi','VII'],['I','VII'],['IV','VII'],['I','vi'],['iii','VII']]:
+      [['IV','V'],['IV','V'],['I','V'],['vi','iii'],['vi','IV'],['ii','V'],['I','iii']])
+    const response=pick(minor?
+      [['iii','I'],['v','I'],['iii','vi'],['I','IV'],['vi','VII']]:
+      [['iii','vi'],['iii','vi'],['I','vi'],['IV','V'],['vi','iii'],['I','iii']])
+    if(level>=7&&!minor&&response[1]==='vi'&&pick([true,false]))response[0]='V/vi'
+    const approach=pick(minor?['IV','vi','IV','ii']:['ii','IV','IV','vi'])
+    const landing=last?'I':pick(minor?['vi','I','iii']:['vi','I','V'])
+    path=[...opening,...response,approach,dominant,landing,landing]
+    if(landing==='iii')path[5]='VII:'
+    if(landing==='V')path[5]=level>=7?'V/V':'IV'
+    if(!last&&level>=6&&(section!=='A'||d.variations&&index%2)){
+      // Pivot into the relative major or the dominant, then answer in A.
+      path.splice(4,4,...(minor?['IV','VII:','iii','iii']:['vi','V/V','V','V']))
+      d.excursions.push({bar:bar+1,target:minor?'relative major':'dominant'})
+    }
+    if(level>=5)path=path.map((s,i)=>{
+      if(i===4&&s==='ii')return 'ii:'
+      if(['vi','IV','iii'].includes(s)&&i<5&&pick([true,false]))return s+':'
+      return s
+    })
+    if(level>=8&&!minor&&last&&pick([true,false]))path[6]=path[7]='I+2'
+  }
+  if(returning)path.splice(0,2,...paths[0].slice(0,2))
+  paths.push(path)
+  return path
+}
+
+// Start with a singable rhythmic cell. Answer it in bar two, then
+// stretch the last syllable before the cadence. Higher levels trade
+// the response for a scale and a broken chord, never the opening hook.
+function animeFigures(d,chords,pick){
+  const {level}=d,figures=[]
+  const cell=()=>{
+    if(level===1)return pick([[8],[8],[4,4]])
+    if(level===2)return pick([[8],[4,4],[4,4]])
+    if(level<=4)return pick([[4,2,2],[2,2,4],[4,4],[2,2,2,2]])
+    if(level<=6)return pick([[2,4,2],[4,2,2],[2,2,4],[6,2],[2,2,2,2]])
+    return pick([[2,4,2],[3,1,2,2],[2,1,1,4],[2,2,3,1],[1,1,2,2,2],[2,2,4]])
+  }
+  const free=lengths=>({kind:'free',lengths})
+  for(let base=0;base<chords.length;base+=8){
+    const reprise=base>0&&d.sections[base/8]==='A'
+    const a=reprise?figures[0].lengths:cell()
+    const b=reprise?figures[1].lengths:cell()
+    const cadence=level<3?cell():pick([[4,4],[2,2,4],[4,2,2],[6,2]])
+    figures.push(...[a,b,a,cell(),cell(),cadence,cell(),cell()].map(free))
+    if(level<7)continue
+    const scaleSlot=base+(Object.keys(chords[base+2].changes).length?3:2)
+    const arpSlot=base+(scaleSlot===base+2?3:2)
+    const anchor=s=>5+mod(chords[s].root-5,7)
+    const up=pick([true,false])
+    const lengths=level>=9?Array(8).fill(1):[1,1,1,1,2,2]
+    const scale=level>=9?[0,1,2,3,4,5,6,7]:[0,1,2,3,4,2]
+    figures[scaleSlot]={kind:'run',lengths,notes:scale.map(n=>anchor(scaleSlot)+(up?n:4-n))}
+    if(level>=8){
+      const arp=level>=9?[0,2,4,7,9,7,4,2]:[0,2,4,7,4,2]
+      const notes=arp.map(n=>anchor(arpSlot)+n)
+      if(up&&scaleSlot<arpSlot)notes.reverse()
+      figures[arpSlot]={kind:'arp',lengths,notes}
+    }
+    if(level>=9){
+      const root=anchor(base+4)
+      const jump=level===10?9:7
+      figures[base+4]={kind:'jump',lengths:[2,4,1,1],notes:[root,root+jump,root+7,root+4]}
+    }
+  }
+  return figures
+}
+
+// A contour is relative to the register, not a stored melody. Keep its
+// rhythm and shape for the response, then pull toward the home note.
+function animeContour(range,tonic,pick){
+  const center=range[Math.floor(range.length/2)]
+  const home=nearestDegree(range.filter(n=>mod(n-tonic,7)===0),center)
+  const direction=pick([1,1,-1])
+  const start=center+pick([-2,-1,0,1,2])
+  const shape=[0]
+  for(let i=1;i<8;i++){
+    const step=pick([1,1,2,-1,-2,0])
+    shape.push(Math.max(-3,Math.min(4,shape[i-1]+direction*step)))
+  }
+  const lift=pick([1,2,-1])
+  return (slot,t)=>{
+    const local=slot%8
+    const index=(local%2)*4+Math.floor(t/2)
+    if(local<4)return start+shape[index]+(local>=2?lift:0)
+    if(local===4)return center+2+shape[index]/2
+    if(local===5)return home+(1-t/8)*2
+    return center+shape[index]/2
+  }
+}
+
+// Let the bass play roots and fifths low, saving thirds and sevenths
+// for the top of the pattern. A longer melody gets a busier response.
+function animeBass(level,slot,c,figure){
+  const color=c.offsets.includes(6)?6:9
+  const busy=figure.kind==='run'||figure.kind==='arp'
+  if(level===1)return slot%2?[]:[[16,0]]
+  if(level<=3)return [[8,slot%2?(level===2?4:2):0]]
+  if(level===4)return slot%2?[[4,0],[4,2]]:[[4,0],[4,4]]
+  if(level===5)return [[4,0],[2,4],[2,color===6?6:2]]
+  if(level===6)return slot%2?[[4,0],[4,4,color]]:[[4,0],[2,4],[2,color===6?6:7]]
+  if(busy)return [[4,0],[2,4],[2,4,color]]
+  if(level>=9&&slot%2)return [[2,0],[1,4],[1,7],[2,color],[2,7,9]]
+  return slot%2?[[2,0],[2,4],[2,7],[2,color]]:[[2,0],[2,4],[2,color],[2,7]]
 }

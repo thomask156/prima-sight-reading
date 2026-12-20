@@ -209,7 +209,7 @@ for(let i=0;i<50;i++){
 }
 console.log('50 offline nocturnes passed')
 
-for(const style of styles.filter(Boolean))for(const version of [8,9,10,11,12,13,14,15]){
+for(const style of styles.filter(Boolean))for(const version of [8,9,10,11,12,13,14,15,16]){
  for(let level=1;level<=10;level++){
   const p={key:'Eb',style,level,version,seed:51,bars:8}
   const s=local.compose(p)
@@ -224,5 +224,5 @@ for(const style of styles.filter(Boolean))for(const version of [8,9,10,11,12,13,
   }
  }
 }
-console.log('400 new and saved scores without ornaments, slurs or ties passed')
+console.log('450 new and saved scores without ornaments, slurs or ties passed')
 require('./polyphony.cjs')
