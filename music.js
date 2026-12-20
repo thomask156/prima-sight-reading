@@ -856,11 +856,12 @@ function nocturne({key,level,bars,version},pick,design){
 }
 
 function compose(settings){
-  const {style,version=16}=settings
+  const {style,version=17}=settings
   if(!style||version<12)return draft(settings)
   const design=planForm(settings)
   design.voiceLeading=version>=15
   design.anime=version>=16&&style==='Anime'
+  design.wholeBarHarmony=design.anime&&version>=17
   return arrange(draft(settings,design),design)
 }
 function draft({key,level,bars,seed,style,version=12},design){
@@ -1004,7 +1005,7 @@ function draft({key,level,bars,seed,style,version=12},design){
       const bass=design?.anime&&level>=5?mod(c.root+13,7)-13:
         level>=7||style==='Jazz'||graded&&level===6?mod(c.root+14,7)-14:mod(c.root+12,7)-12
       const upper=c.offsets.includes(6)?6:4
-      let pattern=end?null:design?.anime?animeBass(level,slot,c,figures[slot]):graded?gradedBass(style,level,slot,upper,pick):accompaniment(style,level,half,upper,pick)
+      let pattern=end?null:design?.anime?animeBass(level,slot,c,figures[slot],design.wholeBarHarmony):graded?gradedBass(style,level,slot,upper,pick):accompaniment(style,level,half,upper,pick)
       if(classical&&!end)pattern=classicalBass(texture,level,slot,upper,pattern)
       else if(chopin&&!end)pattern=chopinBass(texture,level,slot,upper,pattern)
       else if(texture&&!end)pattern=romanticBass(texture,level,slot,upper,pattern)
@@ -1570,10 +1571,47 @@ function engrave(score,parts,d){
     return text.trim()+(bar===d.bars-1?' |]':' |')
   }))
 }
+// Keep the harmonic pulse at one triad per bar. The two slots still
+// exist for independent rhythms in each hand. Reuse the opening chord
+// under the returning hook and vary how the next line answers it.
+function animeTriads(d,bar,pick){
+  const {level,minor,bars,sections,paths}=d
+  const index=bar/4,last=bar+4===bars
+  const returning=index>0&&sections[index]==='A'
+  const previous=paths.at(-1)?.at(-1)
+  const choose=(options,avoid)=>pick(options.filter(c=>c!==avoid))
+  const start=returning?paths[0][0]:choose(['I','IV','vi','I','IV'],previous)
+  const bridge=!last&&level>=6&&(sections[index]!=='A'||d.variations&&index%2)
+  let progression
+  if(last){
+    // A clear predominant and dominant give the melody room to settle.
+    const second=choose(minor?['IV','vi','VII','IV','iii']:['IV','ii','vi','IV','iii'],start)
+    progression=[start,second,'V','I']
+  }else if(bridge){
+    // Visit the relative key using only chords shared with the home key.
+    progression=minor?[start,choose(['IV','vi'],start),'VII','iii']:
+      [start,choose(['IV','ii'],start),'V','vi']
+    d.excursions.push({bar:bar+1,target:minor?'relative major':'relative minor'})
+  }else{
+    const second=choose(minor?['VII','IV','vi','VII','iii']:['V','V','iii','vi','IV'],start)
+    const answers=minor?
+      [['iii','I'],['vi','VII'],['IV','VII'],['I','vi'],['iii','vi'],['IV','V']]:
+      [['iii','vi'],['iii','vi'],['vi','IV'],['IV','V'],['ii','V'],['I','IV'],['vi','V']]
+    const next=sections[index+1]==='A'?paths[0]?.[0]??start:null
+    const pair=pick(answers.filter(([a,b])=>a!==second&&b!==next&&!(a===start&&b===second)))
+    progression=[start,second,...pair]
+  }
+  const path=progression.flatMap(symbol=>[symbol,symbol])
+  paths.push(path)
+  return path
+}
+
+// Version 16 bookmarks retain their original harmonic rhythm.
 // Anime: build a four-bar verse from short harmonic motions. The two
 // panels of the opening can connect in several ways. Reserve the last
 // bar for a landing, or a lift into the next section.
 function animeHarmony(d,bar,pick){
+  if(d.wholeBarHarmony)return animeTriads(d,bar,pick)
   const {level,minor,bars,sections,paths}=d
   const index=bar/4,section=sections[index],last=bar+4===bars
   const returning=index>0&&section==='A'
@@ -1680,11 +1718,20 @@ function animeContour(range,tonic,pick){
 
 // Let the bass play roots and fifths low, saving thirds and sevenths
 // for the top of the pattern. A longer melody gets a busier response.
-function animeBass(level,slot,c,figure){
+function animeBass(level,slot,c,figure,wholeBar){
   const color=c.offsets.includes(6)?6:9
   const busy=figure.kind==='run'||figure.kind==='arp'
   if(level===1)return slot%2?[]:[[16,0]]
   if(level<=3)return [[8,slot%2?(level===2?4:2):0]]
+  // Continue the arpeggio on beat three instead of striking another
+  // bass root. Keep the left hand quiet beneath rapid melodic figures.
+  if(wholeBar&&slot%2){
+    if(level===4)return [[4,2],[4,4]]
+    if(level===5)return [[4,4],[2,2],[2,4]]
+    if(level===6||busy)return [[4,4,7],[4,2]]
+    if(level>=9)return [[2,9],[1,7],[1,4],[2,2],[2,4,7]]
+    return [[2,9],[2,7],[2,4],[2,2]]
+  }
   if(level===4)return slot%2?[[4,0],[4,2]]:[[4,0],[4,4]]
   if(level===5)return [[4,0],[2,4],[2,color===6?6:2]]
   if(level===6)return slot%2?[[4,0],[4,4,color]]:[[4,0],[2,4],[2,color===6?6:7]]

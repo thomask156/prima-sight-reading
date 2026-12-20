@@ -944,11 +944,12 @@ function nocturne({key,level,bars,version},pick,design){
 }
 
 function compose(settings){
-  const {style,version=16}=settings
+  const {style,version=17}=settings
   if(!style||version<12)return draft(settings)
   const design=planForm(settings)
   design.voiceLeading=version>=15
   design.anime=version>=16&&style==='Anime'
+  design.wholeBarHarmony=design.anime&&version>=17
   return arrange(draft(settings,design),design)
 }
 function draft({key,level,bars,seed,style,version=12},design){
@@ -1092,7 +1093,7 @@ function draft({key,level,bars,seed,style,version=12},design){
       const bass=design?.anime&&level>=5?mod(c.root+13,7)-13:
         level>=7||style==='Jazz'||graded&&level===6?mod(c.root+14,7)-14:mod(c.root+12,7)-12
       const upper=c.offsets.includes(6)?6:4
-      let pattern=end?null:design?.anime?animeBass(level,slot,c,figures[slot]):graded?gradedBass(style,level,slot,upper,pick):accompaniment(style,level,half,upper,pick)
+      let pattern=end?null:design?.anime?animeBass(level,slot,c,figures[slot],design.wholeBarHarmony):graded?gradedBass(style,level,slot,upper,pick):accompaniment(style,level,half,upper,pick)
       if(classical&&!end)pattern=classicalBass(texture,level,slot,upper,pattern)
       else if(chopin&&!end)pattern=chopinBass(texture,level,slot,upper,pattern)
       else if(texture&&!end)pattern=romanticBass(texture,level,slot,upper,pattern)
@@ -1658,10 +1659,47 @@ function engrave(score,parts,d){
     return text.trim()+(bar===d.bars-1?' |]':' |')
   }))
 }
+// Keep the harmonic pulse at one triad per bar. The two slots still
+// exist for independent rhythms in each hand. Reuse the opening chord
+// under the returning hook and vary how the next line answers it.
+function animeTriads(d,bar,pick){
+  const {level,minor,bars,sections,paths}=d
+  const index=bar/4,last=bar+4===bars
+  const returning=index>0&&sections[index]==='A'
+  const previous=paths.at(-1)?.at(-1)
+  const choose=(options,avoid)=>pick(options.filter(c=>c!==avoid))
+  const start=returning?paths[0][0]:choose(['I','IV','vi','I','IV'],previous)
+  const bridge=!last&&level>=6&&(sections[index]!=='A'||d.variations&&index%2)
+  let progression
+  if(last){
+    // A clear predominant and dominant give the melody room to settle.
+    const second=choose(minor?['IV','vi','VII','IV','iii']:['IV','ii','vi','IV','iii'],start)
+    progression=[start,second,'V','I']
+  }else if(bridge){
+    // Visit the relative key using only chords shared with the home key.
+    progression=minor?[start,choose(['IV','vi'],start),'VII','iii']:
+      [start,choose(['IV','ii'],start),'V','vi']
+    d.excursions.push({bar:bar+1,target:minor?'relative major':'relative minor'})
+  }else{
+    const second=choose(minor?['VII','IV','vi','VII','iii']:['V','V','iii','vi','IV'],start)
+    const answers=minor?
+      [['iii','I'],['vi','VII'],['IV','VII'],['I','vi'],['iii','vi'],['IV','V']]:
+      [['iii','vi'],['iii','vi'],['vi','IV'],['IV','V'],['ii','V'],['I','IV'],['vi','V']]
+    const next=sections[index+1]==='A'?paths[0]?.[0]??start:null
+    const pair=pick(answers.filter(([a,b])=>a!==second&&b!==next&&!(a===start&&b===second)))
+    progression=[start,second,...pair]
+  }
+  const path=progression.flatMap(symbol=>[symbol,symbol])
+  paths.push(path)
+  return path
+}
+
+// Version 16 bookmarks retain their original harmonic rhythm.
 // Anime: build a four-bar verse from short harmonic motions. The two
 // panels of the opening can connect in several ways. Reserve the last
 // bar for a landing, or a lift into the next section.
 function animeHarmony(d,bar,pick){
+  if(d.wholeBarHarmony)return animeTriads(d,bar,pick)
   const {level,minor,bars,sections,paths}=d
   const index=bar/4,section=sections[index],last=bar+4===bars
   const returning=index>0&&section==='A'
@@ -1768,11 +1806,20 @@ function animeContour(range,tonic,pick){
 
 // Let the bass play roots and fifths low, saving thirds and sevenths
 // for the top of the pattern. A longer melody gets a busier response.
-function animeBass(level,slot,c,figure){
+function animeBass(level,slot,c,figure,wholeBar){
   const color=c.offsets.includes(6)?6:9
   const busy=figure.kind==='run'||figure.kind==='arp'
   if(level===1)return slot%2?[]:[[16,0]]
   if(level<=3)return [[8,slot%2?(level===2?4:2):0]]
+  // Continue the arpeggio on beat three instead of striking another
+  // bass root. Keep the left hand quiet beneath rapid melodic figures.
+  if(wholeBar&&slot%2){
+    if(level===4)return [[4,2],[4,4]]
+    if(level===5)return [[4,4],[2,2],[2,4]]
+    if(level===6||busy)return [[4,4,7],[4,2]]
+    if(level>=9)return [[2,9],[1,7],[1,4],[2,2],[2,4,7]]
+    return [[2,9],[2,7],[2,4],[2,2]]
+  }
   if(level===4)return slot%2?[[4,0],[4,2]]:[[4,0],[4,4]]
   if(level===5)return [[4,0],[2,4],[2,color===6?6:2]]
   if(level===6)return slot%2?[[4,0],[4,4,color]]:[[4,0],[2,4],[2,color===6?6:7]]
@@ -1835,6 +1882,18 @@ function originalPiece({key,level,bars,seed}){
 
 
 </script><script>
+// Edit these defaults, then commit to main to update the website.
+// Use a key like 'C', 'Eb', 'F#' or 'Am'.
+const primaDefaults = {
+  key: 'C',
+  style: 'Classical', // Classical, Romantic, Jazz, Modern or Anime
+  level: 4,           // 1 through 10
+  bars: 8,            // 4, 8, 12, 16, 20, 24, 32, 48 or 64
+  bpm: 80,            // 30 through 240
+  romanticBpm: 48     // dotted-quarter beats per minute
+}
+
+</script><script>
 const $=id=>document.getElementById(id)
 const icons={
  music:'M9 17V5l12-2v12M9 9l12-2M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
@@ -1887,7 +1946,7 @@ let userTempo=false
 const describe=p=>[p.texture||p.style,p.form,keys[p.key].label,'Level '+p.level,p.bars+' bars',compound(p)?'12/8 · dotted-quarter beat':''].filter(Boolean).join('  ·  ')
 function loadPiece(p,prepared){
  stop();piece=p;score=prepared||(p.version?compose(p):originalPiece(p));pos=0
- if(!userTempo){bpm=compound(p)?48:80;$('bpm').value=bpm}
+ if(!userTempo){bpm=compound(p)?primaDefaults.romanticBpm:primaDefaults.bpm;$('bpm').value=bpm}
  $('key').value=p.key;$('style').value=p.style||'Classical';$('length').value=p.bars;choose(p.level)
  $('title').textContent=p.name;$('info').textContent=describe(p)
  $('seek').max=p.bars*4
@@ -1949,7 +2008,7 @@ document.querySelector('form').onsubmit=e=>{
 }
 function generatePractice(){
  const options=names.filter(n=>n!==piece?.name)
- const settings={version:16,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
+ const settings={version:17,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
  const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0]
  let next
  do{next=freshExercise(settings,score||{events:[]},recent,randomSeed)}while(!next||saved.some(p=>p.seed===next.piece.seed))
@@ -2090,8 +2149,10 @@ document.onkeydown=e=>{
  if(e.key==='Escape'&&document.body.classList.contains('focus'))$('expand').click()
  if(e.code==='Space'&&!e.repeat&&!['INPUT','SELECT','BUTTON'].includes(e.target.tagName)){e.preventDefault();$('play').click()}
 }
-$('key').value='C'
-$('length').value=8
+$('key').value=primaDefaults.key
+$('style').value=primaDefaults.style
+$('length').value=primaDefaults.bars
+choose(primaDefaults.level)
 generatePractice()
 
 </script>

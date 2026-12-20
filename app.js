@@ -50,7 +50,7 @@ let userTempo=false
 const describe=p=>[p.texture||p.style,p.form,keys[p.key].label,'Level '+p.level,p.bars+' bars',compound(p)?'12/8 · dotted-quarter beat':''].filter(Boolean).join('  ·  ')
 function loadPiece(p,prepared){
  stop();piece=p;score=prepared||(p.version?compose(p):originalPiece(p));pos=0
- if(!userTempo){bpm=compound(p)?48:80;$('bpm').value=bpm}
+ if(!userTempo){bpm=compound(p)?primaDefaults.romanticBpm:primaDefaults.bpm;$('bpm').value=bpm}
  $('key').value=p.key;$('style').value=p.style||'Classical';$('length').value=p.bars;choose(p.level)
  $('title').textContent=p.name;$('info').textContent=describe(p)
  $('seek').max=p.bars*4
@@ -112,7 +112,7 @@ document.querySelector('form').onsubmit=e=>{
 }
 function generatePractice(){
  const options=names.filter(n=>n!==piece?.name)
- const settings={version:16,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
+ const settings={version:17,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
  const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0]
  let next
  do{next=freshExercise(settings,score||{events:[]},recent,randomSeed)}while(!next||saved.some(p=>p.seed===next.piece.seed))
@@ -253,6 +253,8 @@ document.onkeydown=e=>{
  if(e.key==='Escape'&&document.body.classList.contains('focus'))$('expand').click()
  if(e.code==='Space'&&!e.repeat&&!['INPUT','SELECT','BUTTON'].includes(e.target.tagName)){e.preventDefault();$('play').click()}
 }
-$('key').value='C'
-$('length').value=8
+$('key').value=primaDefaults.key
+$('style').value=primaDefaults.style
+$('length').value=primaDefaults.bars
+choose(primaDefaults.level)
 generatePractice()

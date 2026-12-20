@@ -114,12 +114,19 @@ for(const style of styles){
 console.log('Sustained F/G, inner eighths, form, returns and dynamics passed')
 
 // Compare the same keys, levels and seeds to the previous Anime generator.
-const melodicStats=[0,0].map(()=>({intervals:0,steps:0,lowClusters:0}))
+const melodicStats=[15,16,17].map(()=>({intervals:0,steps:0,lowClusters:0,changes:0}))
 for(const key in keys)for(let level=1;level<=10;level++)for(let seed=0;seed<3;seed++){
- for(const version of [15,16]){
+ for(const version of [15,16,17]){
   const settings={key,level,seed,style:'Anime',bars:8,version}
   const s=compose(settings)
   const stats=melodicStats[version-15]
+  for(const [i,c] of s.chords.entries()){
+   if(i&&c.symbol!==s.chords[i-1].symbol)stats.changes++
+   if(version===17){
+    assert.equal(c.offsets.length,3)
+    if(i%2)assert.equal(c.symbol,s.chords[i-1].symbol)
+   }
+  }
   const melody=s.events.filter(e=>!e.hand&&!e.inner)
   const top=e=>e.pitches.at(-1)
   for(let i=1;i<melody.length;i++){
@@ -128,14 +135,18 @@ for(const key in keys)for(let level=1;level<=10;level++)for(let seed=0;seed<3;se
    if(interval===1||interval===2)stats.steps++
   }
   for(const e of s.events)if(e.hand&&e.pitches[0]<45&&e.pitches[1]-e.pitches[0]<5)stats.lowClusters++
-  if(version===16){
+  if(version>=16){
    const bar=b=>melody.filter(e=>Math.floor(e.beat/4)===b).map(e=>[top(e),e.len])
    assert.deepEqual(bar(0),bar(4),JSON.stringify(settings))
    assert([1,-2].includes(top(melody.at(-1))-top(melody.at(-2))),JSON.stringify(settings))
   }
  }
 }
-const [prior,updated]=melodicStats
-assert(updated.steps/updated.intervals>prior.steps/prior.intervals)
-assert(updated.lowClusters<prior.lowClusters)
+const [prior,updated,simple]=melodicStats
+for(const stats of [updated,simple]){
+ assert(stats.steps/stats.intervals>prior.steps/prior.intervals)
+ assert(stats.lowClusters<prior.lowClusters)
+}
+assert(simple.changes<updated.changes)
+console.log('Anime chord changes over 900 exercises',updated.changes,'to',simple.changes)
 console.log('900 Anime hook, cadence and accompaniment comparisons passed')
