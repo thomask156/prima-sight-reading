@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prima — Piano sight reading</title>
+<link rel="stylesheet" href="style.css">
+<header><nav>
+<div class="brand"><svg width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="var(--accent)"/><path fill="white" d="M7 8h5v12h1v8H7zm7 0h7v12h-1v8h-5v-8h-1zm9 0h5v20h-6v-8h1z"/><path stroke="var(--accent)" stroke-width="3" d="M13.5 7v13m8-13v13"/></svg>Prima</div>
+<button id="practice" class="current"><i data-icon="music"></i>Practice</button>
+<button id="library"><i data-icon="bookmark"></i>Saved</button>
+<button id="help" title="How to practice" aria-label="Help"><i data-icon="help"></i></button>
+</nav></header>
+<main>
+<section class="intro"><h1>Sight reading<span>.</span></h1><img src="staff.svg" alt=""></section>
+<form>
+<label>Key<select id="key"></select></label>
+<label>Style<select id="style"><option title="Romantic period · Chopin">Romantic</option><option selected title="Classical period · Mozart, Haydn and Beethoven">Classical</option><option>Jazz</option><option>Modern</option><option>Anime</option></select></label>
+<fieldset><legend>Difficulty</legend><div id="levels"></div></fieldset>
+<label>Length<select id="length"></select></label>
+<button class="primary"><i data-icon="spark"></i>Generate</button>
+</form>
+<article>
+<div class="piece"><div><h2 id="title"></h2><div id="info"></div></div>
+<button type="button" id="chordToggle" role="switch" aria-checked="false" aria-controls="score">Chord names<span aria-hidden="true"></span></button>
+<button id="save" title="Save piece"><i data-icon="bookmark"></i></button>
+<button id="download" title="Download ABC sheet music"><i data-icon="download"></i></button>
+<button id="print" title="Print or save PDF"><i data-icon="print"></i></button>
+<button id="expand" title="Focus mode"><i data-icon="expand"></i></button></div>
+<div class="player">
+<div class="controls"><button id="back" title="Restart"><i data-icon="back"></i></button>
+<button id="play" title="Play"><i data-icon="play"></i></button>
+<button id="loop" title="Repeat" aria-pressed="false"><i data-icon="loop"></i></button></div>
+<div class="track"><time id="elapsed"></time><input type="range" aria-label="Playback position" id="seek" min="0" step=".01"><time id="duration"></time></div>
+<div class="tempo"><i data-icon="metro"></i><button id="minus" title="Slower">−</button><label><input type="number" min="30" max="240" id="bpm" value="80" aria-label="Tempo"> BPM</label><button id="plus" title="Faster">+</button></div>
+</div>
+<div id="score"></div>
+</article>
+</main>
+<dialog><button id="close" title="Close">×</button><div id="content"></div></dialog>
+<script src="abcjs.js"></script><script src="piano.js"></script><script src="music.js"></script><script src="original.js"></script><script src="app.js"></script>
+</html>
+
+
+
+

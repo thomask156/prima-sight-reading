@@ -1,0 +1,15 @@
+# Prima
+
+Open **Prima.html** in a browser to practice piano sight reading offline. Choose a key, style, difficulty from 1 to 10, and piece length. Generate a score, toggle chord names, and adjust the playback tempo. The browser composes each piece locally.
+
+## Development
+
+Use Node.js 24. No package installation is needed.
+
+- Run `node serve.cjs` and open http://127.0.0.1:5179/ to work with the source files.
+- Run `node test.cjs` to check the generator and `node diversity.cjs` to measure variation.
+- Run `node build.cjs` after editing the source to rebuild the standalone HTML file.
+
+## Credits
+
+Notation uses [abcjs](abcjs-license.md). The bundled fonts are [DM Sans](dm-sans-license.txt) and [Fraunces](fraunces-license.txt). Piano samples in `piano.js` come from the [Salamander Grand Piano](https://tonejs.github.io/audio/salamander/) by Alexander Holm, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

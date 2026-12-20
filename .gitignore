@@ -1,0 +1,12 @@
+*.log
+.env
+.env.*
+*.pem
+*.key
+node_modules/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# The same audio is bundled in piano.js
+/piano/

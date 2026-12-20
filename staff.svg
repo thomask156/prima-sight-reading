@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 125">
+<defs>
+<linearGradient id="ink"><stop stop-color="#57412c" stop-opacity="0"/><stop offset=".3" stop-color="#57412c" stop-opacity=".55"/><stop offset=".8" stop-color="#57412c" stop-opacity=".62"/><stop offset="1" stop-color="#57412c" stop-opacity="0"/></linearGradient>
+<g id="note" fill="currentColor"><ellipse rx="8" ry="5.4" transform="rotate(-24)"/><path d="M6 -2v-35h1.8v35z"/></g>
+<path id="wave" d="M0 62C120 106 174 85 250 55S377 25 500 57" stroke="url(#ink)" fill="none"/>
+</defs>
+<circle cx="347" cy="60" r="49" fill="#ffcf9d"/>
+<g transform="translate(0 2)"><use href="#wave"/><use href="#wave" y="8"/><use href="#wave" y="16"/><use href="#wave" y="24"/><use href="#wave" y="32"/></g>
+<g color="#28241f"><use href="#note" transform="translate(99 85) rotate(10)"/><use href="#note" transform="translate(168 99) rotate(-10)"/><use href="#note" transform="translate(199 82) rotate(-12)"/><path d="M167 61l31-17 1 7-31 17z" fill="currentColor"/>
+<use href="#note" color="#de5025" transform="translate(261 69) rotate(-16) scale(1.18)"/>
+<use href="#note" transform="translate(324 64) rotate(-5)"/><use href="#note" transform="translate(357 55) rotate(4)"/><path d="M327 27l35-9 .3 7-35 9z" fill="currentColor"/>
+<use href="#note" transform="translate(421 63) rotate(13)"/></g>
+<path fill="#e45228" d="M136 30q0 10 9 11-9 1-9 11-1-10-9-11 8-1 9-11M404 15q0 7 7 8-7 1-7 8-1-7-7-8 6-1 7-8M303 90q0 8 7 9-7 1-7 9-1-8-7-9 6-1 7-9"/>
+</svg>
