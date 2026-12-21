@@ -3,6 +3,27 @@ const {parseOnly}=require('./abcjs')
 const assert=require('node:assert/strict')
 const styles=['Classical','Jazz','Modern','Anime','Romantic']
 const close=(x,y)=>Math.abs(x-y)<1e-6
+const {performanceBeat}=require('./music')
+const opening=(style,seed=1,key='C')=>compose({style,key,level:7,seed,bars:8})
+const bass=s=>s.events.filter(e=>e.hand&&e.beat<4)
+const intervals=s=>bass(s).map(e=>e.degrees[0]-bass(s)[0].degrees[0])
+assert.deepEqual(intervals(opening('Classical')).slice(0,4),[0,4,2,4])
+assert.deepEqual(intervals(opening('Romantic')).slice(0,6),[0,4,7,9,7,4])
+assert.deepEqual(bass(opening('Modern')).filter(e=>e.art==='!accent!').map(e=>e.beat),[0,1.5,3])
+assert.deepEqual(intervals(opening('Anime')),[0,7,4,4,7,0])
+for(const [key,names] of [['C',['F','G','Em','Am']],['Am',['F','G','Em','Am']]]){
+  const chords=opening('Anime',3,key).chords
+  assert.deepEqual([0,2,4,6].map(i=>chordName(key,chords[i])),names)
+}
+const jazz=opening('Jazz')
+assert.deepEqual(jazz.chords.slice(0,4).map(c=>chordName('C',c)),['Cmaj7','Am7','Dm7','G7'])
+assert.deepEqual(bass(jazz)[1].pitches.map(n=>n%12).sort((a,b)=>a-b),[4,11])
+assert.match(jazz.voices[0][0],/Swing/)
+assert(close(performanceBeat(.5,'Swing'),2/3))
+for(let beat=0;beat<=32;beat+=.25){
+  assert(close(performanceBeat(performanceBeat(beat,'Swing'),'Swing',true),beat))
+  if(Number.isInteger(beat))assert.equal(performanceBeat(beat,'Swing'),beat)
+}
 for(const style of styles){
  let poly=0,count=0
  for(let level=1;level<=10;level++)for(const key in keys){

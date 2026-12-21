@@ -4,6 +4,8 @@ Open **Prima.html** in a browser to practice piano sight reading offline. Choose
 
 ## Reading the score
 
+New pieces mix genre-specific openings with freer variations. Classical pieces use broken chords and Alberti bass. Romantic pieces sweep through arpeggios in 12/8. Jazz introduces swung eighths from level 3, then turnarounds and offbeat thirds and sevenths. The score marks swing and writes even eighths. Modern pieces group eight pulses as 3+3+2. Anime pieces use octave bass patterns and can open with the J-pop Royal Road progression (IV–V–iii–vi) in longer exercises. Simpler levels use fewer notes.
+
 Starting at level 4, the treble staff can carry two independent voices. Hold the upper, stems-up melody for its full duration while playing the stems-down notes with the same hand. An inner-voice rest applies only to that voice. Playback and ABC export preserve both parts.
 
 The title line shows the form. Try 12 or more bars for longer thematic returns and level 6 or higher for excursions to related keys. Dynamics and articulation shape each phrase. In lyrical passages, Ped. and * indicate pedal changes. The player approximates pedaling with bass sustain and keeps each bar at the selected tempo when adding rubato.

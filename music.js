@@ -856,12 +856,14 @@ function nocturne({key,level,bars,version},pick,design){
 }
 
 function compose(settings){
-  const {style,version=17}=settings
+  const {style,version=18}=settings
   if(!style||version<12)return draft(settings)
   const design=planForm(settings)
   design.voiceLeading=version>=15
   design.anime=version>=16&&style==='Anime'
   design.wholeBarHarmony=design.anime&&version>=17
+  design.idioms=version>=18
+  design.swing=design.idioms&&style==='Jazz'&&settings.level>=3
   return arrange(draft(settings,design),design)
 }
 function draft({key,level,bars,seed,style,version=12},design){
@@ -1163,7 +1165,7 @@ function freshExercise(settings,current,recent,randomSeed){
   }
   return best
 }
-if(typeof module!=='undefined')module.exports={compose,notation,keys,musicIdentity,freshExercise,chordName,labeledVoices,musicalShape}
+if(typeof module!=='undefined')module.exports={compose,notation,keys,musicIdentity,freshExercise,chordName,labeledVoices,musicalShape,performanceBeat}
 
 // A section spans four bars. Plan the returns and the harmonic high point
 // before choosing either hand's figures. Older saved seeds bypass this pass.
@@ -1183,6 +1185,27 @@ function planForm({style,key,bars,level,seed}){
 
 function shapeHarmony(path,d,bar){
   const i=bar/4,section=d.sections[i],prior=d.sections.indexOf(section)
+  // Mix idiomatic openings with the free paths before developing reprises.
+  if(d.idioms&&i===prior&&(d.seed>>>i)%3!==0){
+    const {level,minor,style}=d
+    const tonic=minor?'I':'I:'
+    const openings={
+      Classical:['I','V','I','IV'],
+      Romantic:minor?['I','VII','vi','V']:['I','V/vi','vi','IV'],
+      Jazz:[tonic,'vi:','ii:','V:'],
+      Modern:['I+2','I+2','vi','vi']
+    }
+    if(level<=3){
+      const pairs={Classical:['I','IV'],Romantic:['vi','IV'],Jazz:['I','ii'],Modern:['vi','I']}
+      path.splice(0,4,...pairs[style].flatMap(x=>[x,x]))
+    }else if(level<6&&style==='Classical'){
+      path.splice(0,4,...openings.Classical)
+    }else if(level<6&&style==='Jazz'){
+      path.splice(0,4,'I','vi','ii:','V:')
+    }else if(level>=6&&level<10){
+      path.splice(0,4,...openings[style])
+    }
+  }
   if(i!==prior){
     // Keep the theme recognizable, but leave the cadence free to change.
     const length=d.variations?4:2
@@ -1421,6 +1444,60 @@ function divideTreble(line,bass,c,d,beat,previous,allowFill){
   return {held,inner}
 }
 
+// State a short accompaniment figure at the start of a phrase. Leave
+// the answering voices, wide leaps and final cadence to the existing plan.
+function idiomaticBass(d,s,c,line,bass){
+  const {level,style,key}=d
+  if(level<4||s%8>1||!bass.length)return bass
+  const second=s%2
+  const variant=(d.seed+Math.floor(s/8))&1
+  let pattern
+  if(style==='Classical'){
+    // Alberti, alternating with a murmuring repeated upper dyad.
+    if(level<5)return bass
+    if(level===5)pattern=second?[[2],[4]]:[[0],[4]]
+    else{
+      pattern=second&&variant?[[0],[2,4],[0],[2,4]]:[[0],[4],[2],[4]]
+      if(level===10)pattern=pattern.concat(pattern)
+    }
+  }else if(style==='Romantic'){
+    // A single sweeping broken chord across two dotted-quarter pulses.
+    pattern=level<6?[[0],[4],[7],[4],[2],[4]]:
+      variant?[[0],[4],[7],[9],[7],[4]]:[[0],[4],[7],[9],[11],[9]]
+  }else if(style==='Modern'){
+    // Carry the 3+3+2 accent cycle across the change on beat three.
+    if(level<5)return bass
+    pattern=second?[[4],[0],[7],[4]]:[[0],[4],[7],[0]]
+  }else if(style==='Jazz'){
+    if(level<6||!c.offsets.includes(6))return bass
+    // Root followed by offbeat third/seventh comping.
+    pattern=variant!==second?[[0],[2,6],[4]]:[[0],[4],[2,6]]
+  }else{
+    if(level<5)return bass
+    // J-pop octave bass pulse under the returning vocal line.
+    pattern=second?[[4],[7],[0]]:[[0],[7],[4]]
+  }
+  const limit=Math.min(...line.flatMap(e=>e.pitches))
+  const floor=style==='Classical'||style==='Jazz'?10:14
+  let root=mod(c.root+floor,7)-floor
+  const high=Math.max(...pattern.flat())
+  while(sounding(root+high,c,key)>=limit)root-=7
+  if(sounding(root,c,key)<28)return bass
+  const lengths=pattern.length===3?
+    (style==='Jazz'&&variant!==second?[.5,1,.5]:[1,.5,.5]):pattern.map(()=>2/pattern.length)
+  let beat=2*s
+  return pattern.map((offsets,i)=>{
+    const e={hand:1,beat,len:lengths[i]}
+    if(style==='Modern'){
+      e.pulse=[0,3,6].includes(second*4+i)
+      e.detached=true
+    }
+    repitch(e,offsets.map(n=>root+n),c,key)
+    beat+=e.len
+    return e
+  })
+}
+
 function arrange(score,d){
   const {chords}=score
   const groups=()=>chords.map(()=>[])
@@ -1436,6 +1513,7 @@ function arrange(score,d){
       while(sounding(notes.at(-1),c,d.key)-sounding(notes[0],c,d.key)>12)notes.shift()
       repitch(e,notes,c,d.key)
     }
+    if(d.idioms)left[s]=idiomaticBass(d,s,c,line,left[s])
     if(d.level>=5&&s%8===(d.anime?5:3)&&s<chords.length-2)
       left[s]=answer(left[s],right[s-1],c,d,2*s)
     previous=leadBass(left[s],line,c,d,previous)
@@ -1474,7 +1552,7 @@ function express(parts,d){
       if(!group.length)continue
       const first=group[0],last=group.at(-1)
       for(const e of group){
-        const accent=d.style==='Jazz'&&!v&&e.beat%1===.5&&e.len>=1
+        const accent=e.pulse||d.style==='Jazz'&&!v&&e.beat%1===.5&&e.len>=1
         const detached=!e.held&&(e.detached||
           d.style==='Modern'&&v===1&&e.len<=.5&&s%2===0)
         e.expression=volume(e.beat/4)*(v===2 ? .52 : v===1 ? (e.answer ? .81 : .67) : 1)*(accent?1.13:1)
@@ -1482,7 +1560,7 @@ function express(parts,d){
           if(v===1)e.expression*=e===first ? .94 : .79
           if(!v)e.expression*=e.len<.5 ? .82 : e.len>=1?1.08:.97
         }
-        e.art=detached?'.':accent?'!accent!':e.held?'!tenuto!':''
+        e.art=e.pulse?'!accent!':detached?'.':accent?'!accent!':e.held?'!tenuto!':''
         e.gate=detached ? .48 : e.held?1:e.answer ? .97 : v===1 ? .82 : lyrical?1:.94
         e.prefix=''
       }
@@ -1491,6 +1569,7 @@ function express(parts,d){
           const mark=Math.round(contour(bar))
           if(!bar||mark!==Math.round(contour(bar-1)))first.prefix+='!'+dynamics[mark]+'!'
           if((compound||d.style==='Anime')&&!bar&&d.level>=4)first.prefix+='"^rubato"'
+          if(d.swing&&!bar)first.prefix+='"^Swing"'
         }
       }
       if(v===1&&lyrical&&d.level>=4&&group.length>1&&!group.some(e=>e.art==='.')){
@@ -1519,6 +1598,11 @@ function express(parts,d){
 // Store a monotone mapping between score beats and performance beats.
 // Each bar still takes exactly four pulses, including after tempo changes.
 function performanceBeat(beat,style,inverse=false){
+  if(style==='Swing'){
+    const whole=Math.floor(beat),fraction=beat-whole
+    const from=inverse ? 2/3 : .5,to=inverse ? .5 : 2/3
+    return whole+(fraction<from?fraction*to/from:to+(fraction-from)*(1-to)/(1-from))
+  }
   const amount=style==='Romantic' ? .13 : style==='Anime' ? .06 : 0
   if(!amount)return beat
   const warp=x=>x+amount*Math.sin(Math.PI*x/2)
@@ -1587,6 +1671,9 @@ function animeTriads(d,bar,pick){
     // A clear predominant and dominant give the melody room to settle.
     const second=choose(minor?['IV','vi','VII','IV','iii']:['IV','ii','vi','IV','iii'],start)
     progression=[start,second,'V','I']
+  }else if(d.idioms&&!index&&d.seed%3===0){
+    // Royal Road in major or its relative-minor equivalent.
+    progression=minor?['vi','VII','v','I']:['IV','V','iii','vi']
   }else if(bridge){
     // Visit the relative key using only chords shared with the home key.
     progression=minor?[start,choose(['IV','vi'],start),'VII','iii']:

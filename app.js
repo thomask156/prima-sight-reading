@@ -112,7 +112,7 @@ document.querySelector('form').onsubmit=e=>{
 }
 function generatePractice(){
  const options=names.filter(n=>n!==piece?.name)
- const settings={version:17,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
+ const settings={version:18,style:$('style').value,key:$('key').value,bars:+$('length').value,level,name:options[Math.floor(Math.random()*options.length)]}
  const randomSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0]
  let next
  do{next=freshExercise(settings,score||{events:[]},recent,randomSeed)}while(!next||saved.some(p=>p.seed===next.piece.seed))
@@ -174,7 +174,7 @@ async function start(){
  await Promise.all([...needed].map(n=>buffers[n]??=ctx.decodeAudioData(Uint8Array.from(atob(samples[n]),c=>c.charCodeAt(0)).buffer).then(b=>buffers[n]=b)))
  if(token!==run)return
  bus=ctx.createGain();bus.connect(ctx.destination)
- const rubato=score.design&&piece.level>=4?piece.style:null
+ const rubato=score.design?.swing?'Swing':score.design&&piece.level>=4?piece.style:null
  const seconds=beat=>performanceBeat(beat,rubato)*60/bpm
  origin=ctx.currentTime+.04-seconds(pos);index=0
  while(index<performance.length&&performance[index].beat+performance[index].len<=pos)index++
@@ -243,7 +243,7 @@ $('library').onclick=()=>{
  dialog.showModal()
 }
 $('help').onclick=()=>{
- $('content').innerHTML='<h2>Practicing with Prima</h2><p>Choose a key, style, level and length. Generate creates a two-hand piece. Romantic uses 12/8 and the other styles use 4/4.</p><p><b>Romantic</b> Chopin-inspired nocturnes with a dotted-quarter pulse.<br><b>Classical</b> Classical-period piano writing inspired by Mozart, Haydn and Beethoven. Listen for matching opening phrases, Alberti bass and contrasts in touch and dynamics.<br><b>Jazz</b> Syncopation, ii–V–I progressions<br><b>Modern</b> Repeating patterns and layered voices<br><b>Anime</b> A J-pop-inspired melody returns over rolling bass patterns. Listen for the answering phrase and the lift into the final chorus.</p><p>When stems point in opposite directions, hold the upper melody for its full value while playing the lower moving notes with the same hand. Ped. indicates sustain pedal and * indicates release. Rubato gently varies timing within the bar.</p><details><summary>Difficulty levels</summary><ol>'+levelGuide.map(t=>'<li>'+t+'</li>').join('')+'</ol></details><p>Scroll manually to stop automatic following. Pause and play again to resume following. Type a tempo from 30 to 240 BPM. Use repeat to play along or expand to hide the settings. Esc leaves focus mode.</p><p>Download the ABC notation or print to save a PDF.</p><small>Engraved with abcjs. Salamander Grand Piano by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, MP3 samples via Tone.js.</small>'
+ $('content').innerHTML='<h2>Practicing with Prima</h2><p>Choose a key, style, level and length. Generate creates a two-hand piece. Romantic uses 12/8 and the other styles use 4/4.</p><p><b>Romantic</b> Flowing arpeggios and Chopin-inspired nocturnes with a dotted-quarter pulse.<br><b>Classical</b> Classical-period piano writing inspired by Mozart, Haydn and Beethoven. Listen for matching opening phrases, Alberti bass and contrasts in touch and dynamics.<br><b>Jazz</b> Swing from level 3, ii–V–I progressions and offbeat chords.<br><b>Modern</b> Repeating patterns, 3+3+2 accents and layered voices.<br><b>Anime</b> A J-pop-inspired melody returns over rolling bass and octave pulses. Listen for the answering phrase and the lift into the final chorus.</p><p>When stems point in opposite directions, hold the upper melody for its full value while playing the lower moving notes with the same hand. Ped. indicates sustain pedal and * indicates release. Rubato gently varies timing within the bar.</p><details><summary>Difficulty levels</summary><ol>'+levelGuide.map(t=>'<li>'+t+'</li>').join('')+'</ol></details><p>Scroll manually to stop automatic following. Pause and play again to resume following. Type a tempo from 30 to 240 BPM. Use repeat to play along or expand to hide the settings. Esc leaves focus mode.</p><p>Download the ABC notation or print to save a PDF.</p><small>Engraved with abcjs. Salamander Grand Piano by Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, MP3 samples via Tone.js.</small>'
  dialog.showModal()
 }
 $('close').onclick=()=>dialog.close()
