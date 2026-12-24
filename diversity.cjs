@@ -1,7 +1,7 @@
 const {compose,freshExercise,musicalShape}=require('./music')
 const assert=require('node:assert/strict')
 const keys=['C','D','E','F','G','A','B']
-for(const style of ['Romantic','Classical','Modern','Anime','Jazz']){
+for(const style of ['Romantic','Baroque','Classical','Modern','Anime','Jazz']){
  for(let level=1;level<=10;level++){
   let score={events:[]},history=[],seed=0
   const sets=Array.from({length:4},()=>new Set())

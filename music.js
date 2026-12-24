@@ -862,7 +862,8 @@ function compose(settings){
   design.voiceLeading=version>=15
   design.anime=version>=16&&style==='Anime'
   design.wholeBarHarmony=design.anime&&version>=17
-  design.idioms=version>=18
+  // Baroque studies use the shared drills without the other styles' opening figures.
+  design.idioms=version>=18&&style!=='Baroque'
   design.swing=design.idioms&&style==='Jazz'&&settings.level>=3
   return arrange(draft(settings,design),design)
 }
@@ -1498,12 +1499,29 @@ function idiomaticBass(d,s,c,line,bass){
   })
 }
 
+// Reduce block chords to the existing outer voices. Keep written-out
+// inner lines independent and preserve the full closing sonority.
+function baroqueStudy(right,left,{bars,level}){
+  for(const [hand,groups] of [right,left].entries()){
+    for(const group of groups.slice(0,2*(bars-1))){
+      for(const e of group){
+        // Keep the top of the level 10 stride figure to retain the leap.
+        const stride=level===10&&Math.floor(e.beat/2)%8===4
+        const index=hand&&!stride?0:-1
+        e.degrees=[e.degrees.at(index)]
+        e.pitches=[e.pitches.at(index)]
+      }
+    }
+  }
+}
+
 function arrange(score,d){
   const {chords}=score
   const groups=()=>chords.map(()=>[])
   const right=groups(),left=groups(),inner=groups()
   for(const e of score.events)(e.hand?left:right)[Math.floor(e.beat/2+1e-7)].push(e)
   if(!d.anime)developTheme(right,d,chords)
+  if(d.style==='Baroque')baroqueStudy(right,left,d)
   let previous,innerEnd
   for(let s=0;s<chords.length;s++){
     const c=chords[s],line=right[s]
@@ -1538,7 +1556,32 @@ function arrange(score,d){
   return score
 }
 
+function baroqueExpression(parts,d){
+  // Contrast the statement and its quieter echo in two-bar terraces.
+  // Release short notes cleanly without clipping a sustained upper voice.
+  for(const [v,groups] of parts.entries()){
+    let lastMark
+    for(const [s,group] of groups.entries()){
+      if(!group.length)continue
+      const closing=s>=2*(d.bars-1)
+      const echo=!closing&&s%8>=4
+      const mark=echo?'!p!':'!mf!'
+      for(const e of group){
+        const sustain=e.held||closing
+        const light=!sustain&&e.len<=.5&&e.beat%1!==0
+        e.prefix=''
+        e.art=e.held?'!tenuto!':light?'.':''
+        e.gate=sustain ? 1 : light ? .58 : .82
+        e.expression=(echo ? .67 : 1)*(v===2 ? .62 : v===1&&!e.answer ? .9 : 1)
+      }
+      if(!v&&lastMark!==mark)group[0].prefix=mark
+      lastMark=mark
+    }
+  }
+}
+
 function express(parts,d){
+  if(d.style==='Baroque')return baroqueExpression(parts,d)
   const lyrical=['Romantic','Anime','Modern'].includes(d.style)
   const compound=d.style==='Romantic'
   const dynamics=['p','mp','mf','f']

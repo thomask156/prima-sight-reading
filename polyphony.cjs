@@ -1,7 +1,7 @@
 const {compose,notation,keys,chordName,labeledVoices}=require('./music')
 const {parseOnly}=require('./abcjs')
 const assert=require('node:assert/strict')
-const styles=['Classical','Jazz','Modern','Anime','Romantic']
+const styles=['Baroque','Classical','Jazz','Modern','Anime','Romantic']
 const close=(x,y)=>Math.abs(x-y)<1e-6
 const {performanceBeat}=require('./music')
 const opening=(style,seed=1,key='C')=>compose({style,key,level:7,seed,bars:8})
@@ -106,7 +106,7 @@ for(const style of styles.filter(Boolean))for(const key in keys)for(let seed=0;s
  assert.ok(leaps(right)&&leaps(left),label)
  assert.ok(right.some(sync)&&left.some(sync),label)
 }
-console.log('1200 short level 10 exercises passed the four technique checks')
+console.log('1440 short level 10 exercises passed the four technique checks')
 
 // The top F and G begin on beat three while the lower eighths continue.
 const study=compose({style:'Classical',key:'F',level:6,bars:12,seed:120})
@@ -128,7 +128,13 @@ for(const style of styles){
   assert(s.design.excursions.length)
   assert.equal(s.chords.at(-1).root,5)
   assert(s.events.some(e=>e.answer))
-  assert(s.events.some(e=>e.hairpinEnd))
+  if(style==='Baroque'){
+    assert(!s.events.some(e=>e.hairpinEnd||e.pedalUntil))
+    assert(s.events.filter(e=>e.beat<(bars-1)*4&&!e.inner).every(e=>e.pitches.length===1))
+    assert.match(s.voices[0][0],/!mf!/)
+    assert.match(s.voices[0][2],/!p!/)
+    assert.match(s.voices[0][4],/!mf!/)
+  }else assert(s.events.some(e=>e.hairpinEnd))
   assert.deepEqual(compose(p).voices,s.voices)
  }
 }

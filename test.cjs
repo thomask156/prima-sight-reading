@@ -200,7 +200,8 @@ assert.equal(bundle.length,6)
 new vm.Script(bundle.join('\n;\n'))
 const defaults=vm.runInNewContext(bundle[4]+';primaDefaults',{})
 assert(Object.hasOwn(keys,defaults.key),'Check the key in settings.js')
-assert(styles.filter(Boolean).includes(defaults.style),'Check the style in settings.js')
+const currentStyles=[...styles.filter(Boolean),'Baroque']
+assert(currentStyles.includes(defaults.style),'Check the style in settings.js')
 assert(Number.isInteger(defaults.level)&&defaults.level>=1&&defaults.level<=10,'Check the level in settings.js')
 assert([4,8,12,16,20,24,32,48,64].includes(defaults.bars),'Check the bar count in settings.js')
 for(const bpm of [defaults.bpm,defaults.romanticBpm])
@@ -217,7 +218,7 @@ for(let i=0;i<50;i++){
 }
 console.log('50 offline nocturnes passed')
 
-for(const style of styles.filter(Boolean))for(const version of [8,9,10,11,12,13,14,15,16,17,18]){
+for(const style of currentStyles)for(const version of style==='Baroque'?[18]:[8,9,10,11,12,13,14,15,16,17,18]){
  for(let level=1;level<=10;level++){
   const p={key:'Eb',style,level,version,seed:51,bars:8}
   const s=local.compose(p)
@@ -232,5 +233,5 @@ for(const style of styles.filter(Boolean))for(const version of [8,9,10,11,12,13,
   }
  }
 }
-console.log('550 new and saved scores without ornaments, slurs or ties passed')
+console.log('560 new and saved scores without ornaments, slurs or ties passed')
 require('./polyphony.cjs')
